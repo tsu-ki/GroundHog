@@ -1,0 +1,22 @@
+checked = 2026-11-28
+sources = [
+  "https://platform.claude.com/docs/en/about-claude/pricing",
+  "https://developers.openai.com/api/docs/pricing",
+  "https://ai.google.dev/gemini-api/docs/pricing",
+]
+
+[models."claude-haiku-5-5"]
+vendor = "anthropic"
+input_per_mtok = 0.10
+output_per_mtok = 0.50
+max_input_tokens = 100000
+
+[models."gpt-6-luna"]
+vendor = "openai"
+input_per_mtok = 0.10
+output_per_mtok = 0.50
+
+[models."gemini-3.5-flash-lite"]
+vendor = "google"
+input_per_mtok = 0.30
+output_per_mtok = 2.50
