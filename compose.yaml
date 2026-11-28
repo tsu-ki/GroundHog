@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_USER: groundhog
+      POSTGRES_PASSWORD: groundhog
+      POSTGRES_DB: groundhog
+    ports:
+      - "55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U groundhog -d groundhog"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  services:
+    build: .
+    command: uvicorn groundhog.services:app --host 0.0.0.0 --port 8790
+    ports:
+      - "8790:8790"
+    environment:
+      GROUNDHOG_DB_URL: postgresql://groundhog:groundhog@db:5432
+      GROUNDHOG_RUNNER_TOKEN: ${GROUNDHOG_RUNNER_TOKEN}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  runner:
+    build: .
+    profiles: ["run"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      GROUNDHOG_SERVICES_URL: http://services:8790
+      GROUNDHOG_RUNNER_TOKEN: ${GROUNDHOG_RUNNER_TOKEN}
+    depends_on:
+      - services

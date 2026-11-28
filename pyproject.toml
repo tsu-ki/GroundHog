@@ -1,0 +1,33 @@
+[project]
+name = "groundhog"
+version = "0.1.0"
+description = "Replays inbound events at agents and grades whether side effects happen once."
+requires-python = ">=3.14"
+dependencies = [
+    "anthropic>=2.14.0",
+    "fastapi>=0.165.0",
+    "google-genai>=3.6.1",
+    "httpx>=0.29.0",
+    "openai>=3.60.0",
+    "psycopg[binary]>=3.3.9",
+    "uvicorn>=0.55.0",
+]
+
+[project.scripts]
+groundhog = "groundhog.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
