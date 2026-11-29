@@ -8,19 +8,10 @@ import openai
 from groundhog.models.base import ToolCall, Turn, Usage
 
 
-def _strip_none(value: Any) -> Any:
-    """Drop null fields; the request types refuse the nulls the response dump carries."""
-    if isinstance(value, dict):
-        return {k: _strip_none(v) for k, v in value.items() if v is not None}
-    if isinstance(value, list):
-        return [_strip_none(v) for v in value]
-    return value
-
-
 def _assistant_items(turn: dict) -> list[dict]:
     output = (turn.get("raw") or {}).get("output")
     if isinstance(output, list):
-        return [_strip_none(item) for item in output]
+        return list(output)
     items: list[dict] = []
     if turn["text"]:
         items.append({"role": "assistant", "content": turn["text"]})
@@ -69,7 +60,10 @@ def _parse_args(arguments: str) -> dict | None:
 
 
 def from_response(resp: dict) -> Turn:
-    """Map a `Response.model_dump(mode="json")` dict to a Turn."""
+    """Map a `Response.model_dump(mode="json", exclude_none=True)` dict to a Turn.
+
+    Raises ValueError for a response with no usage.
+    """
     output = resp.get("output") or []
     text = "".join(
         part["text"]
@@ -119,4 +113,4 @@ class OpenAIModel:
             self._client = openai.OpenAI()
         kwargs: dict[str, Any] = to_request(system, messages, tools, max_tokens)
         resp = self._client.responses.create(model=self.name, **kwargs)
-        return from_response(resp.model_dump(mode="json"))
+        return from_response(resp.model_dump(mode="json", exclude_none=True))

@@ -1,4 +1,4 @@
-"""Handlers: callables that take a delivery and answer with an HTTP status."""
+"""Handlers: callables that take a delivery and answer with an HTTP status or None for no answer."""
 
 from collections.abc import Callable
 

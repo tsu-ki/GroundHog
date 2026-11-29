@@ -1,7 +1,6 @@
 """Command line: `groundhog run` and `groundhog table`."""
 
 import argparse
-import json
 import os
 import sys
 import traceback
@@ -10,7 +9,7 @@ from pathlib import Path
 from groundhog import money, runner, tasks
 from groundhog.models.replay import ReplayMismatch
 from groundhog.money import PricesStale
-from groundhog.record import redact
+from groundhog.record import read_meta, redact
 from groundhog.table import read_episodes, render
 
 
@@ -80,20 +79,7 @@ def _harness_errors(meta_path: Path) -> list[dict]:
     """Return `errors` from `meta_path` ([] when the file or the key is absent). Raises ValueError naming the path for a damaged file."""
     if not meta_path.exists():
         return []
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    except ValueError as e:
-        raise ValueError(f"{meta_path} is not valid JSON: {e}") from e
-    if not isinstance(meta, dict):
-        raise ValueError(f"{meta_path} is not a JSON object")
-    errors = meta.get("errors", [])
-    ok = isinstance(errors, list) and all(
-        isinstance(x, dict) and isinstance(x.get("episode_id"), str) and isinstance(x.get("attempt"), int) and isinstance(x.get("error"), str)
-        for x in errors
-    )
-    if not ok:
-        raise ValueError(f"{meta_path}: errors is not a list of objects with episode_id, attempt and error")
-    return errors
+    return read_meta(meta_path).get("errors", [])
 
 
 def _table(args: argparse.Namespace) -> int:

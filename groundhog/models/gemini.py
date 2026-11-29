@@ -1,4 +1,7 @@
-"""Gemini `generate_content` adapter: `function_call` parts (`id`, `name`, `args`), `function_response` parts, `thought_signature`, `usage_metadata.prompt_token_count`/`candidates_token_count`/`thoughts_token_count`, `finish_reason`."""
+"""Gemini `generate_content` adapter: `function_call` parts (`id`, `name`, `args`), `function_response` parts, `usage_metadata.prompt_token_count`/`candidates_token_count`/`thoughts_token_count`, `finish_reason`.
+
+The model's parts are sent back whole because they carry `thought_signature`.
+"""
 
 import json
 from typing import Any, Literal
@@ -35,8 +38,10 @@ def _vendor_call_ids(turn: dict) -> set[str]:
 def to_request(system: str, messages: list[dict], tools: list[dict], max_tokens: int) -> dict:
     """Build the `generate_content` keyword arguments, except `model`, from neutral messages.
 
-    Consecutive tool messages become one user content of function-response parts; tool content must be a JSON object; invalid JSON or a non-object raises. A call's `id` is echoed
-    only when the vendor sent one.
+    Consecutive tool messages become one user content of function-response parts.
+    A call's `id` is echoed only when the vendor sent one.
+
+    Raises ValueError when tool content is not a JSON object.
     """
     contents: list[types.Content] = []
     echo: set[str] = set()
@@ -82,7 +87,10 @@ def to_request(system: str, messages: list[dict], tools: list[dict], max_tokens:
 
 
 def from_response(resp: dict) -> Turn:
-    """Map a `GenerateContentResponse.model_dump(mode="json", exclude_none=True)` dict to a Turn."""
+    """Map a `GenerateContentResponse.model_dump(mode="json", exclude_none=True)` dict to a Turn.
+
+    Raises ValueError for a response with no `usage_metadata` or `prompt_token_count`.
+    """
     u = resp.get("usage_metadata")
     if not u or u.get("prompt_token_count") is None:
         raise ValueError(f"response has no {'prompt_token_count' if u else 'usage_metadata'}")

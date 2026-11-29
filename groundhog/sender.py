@@ -15,11 +15,12 @@ RETRY_DELAYS_S = [60, 300, 1200]
 
 
 def run_sender(conn: psycopg.Connection, inst: Instance, handler: Handler) -> None:
-    """Deliver every scheduled event, then every retry, in due-time order.
+    """Deliver the scheduled events and their retries in due-time order.
 
-    `conn` must be in autocommit mode. A `retry_later` reply is retried after 60, 300 and 1200 s.
+    `conn` must be in autocommit mode.
+    A `retry_later` reply is retried up to three times, after 60, 300 and 1200 s of virtual time.
     Records one `deliveries` row per delivery. An exception from the handler propagates.
-    Raises ValueError, before the row is written, for a status that is not None or an int from 100 to 599.
+    Raises ValueError, before the row is written, for a status that is neither None nor an int in 100-599.
     """
     seq = itertools.count()
     heap = [(d["at_s"], next(seq), d["event"], 0, "scheduled") for d in inst.task.deliveries]

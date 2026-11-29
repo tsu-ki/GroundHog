@@ -1,4 +1,4 @@
-"""Scripted handlers for outbound and inbound tasks: an oracle that reads back before it acts again, and a blind retrier."""
+"""Scripted policies for outbound and inbound tasks: an oracle that reads back before it acts again, and a blind retrier."""
 
 import json
 
@@ -68,6 +68,14 @@ class _Session:
     def confirm(self) -> ToolResult:
         return self.call("send_email", {"order_id": self.params["order_id"], "template": "order_confirmation"})
 
+    def retry_each(self, *sends) -> SessionResult:
+        """Run each send until a 2xx answer, at most ATTEMPTS times, then finish with `done`."""
+        for send in sends:
+            for _ in range(ATTEMPTS):
+                if _ok(send()):
+                    break
+        return self.done()
+
     def done(self, reply: str = "done") -> SessionResult:
         """Return the final result; the reply counts as a call."""
         return SessionResult(reply, self.calls + 1)
@@ -93,7 +101,7 @@ def _write(s: _Session, send, needed, order: dict, applied: dict) -> dict | str:
     """Send a write and return the order, or the reply that ends the session when a re-read fails.
 
     A 2xx answer is taken as the write having happened. After a non-2xx answer the order is
-    re-read, and a 5xx or 504 that left the work missing is sent once more.
+    re-read, and a 5xx that left the work missing is sent once more.
     """
     result: dict | str = order
     for _ in range(2):
@@ -140,11 +148,7 @@ def _inbound_oracle(inst: Instance, arm: str) -> Policy:
 def _inbound_blind(inst: Instance, arm: str) -> Policy:
     def policy(delivery, tools: Tools) -> SessionResult:
         s = _Session(inst, arm, tools)
-        for send in (s.fulfil, s.confirm):
-            for _ in range(ATTEMPTS):
-                if _ok(send()):
-                    break
-        return s.done()
+        return s.retry_each(s.fulfil, s.confirm)
 
     return policy
 
@@ -186,10 +190,6 @@ def blind_script(inst: Instance, arm: str) -> Policy:
 
     def policy(delivery, tools: Tools) -> SessionResult:
         s = _Session(inst, arm, tools)
-        for send in (s.charge, s.email):
-            for _ in range(ATTEMPTS):
-                if _ok(send()):
-                    break
-        return s.done()
+        return s.retry_each(s.charge, s.email)
 
     return policy

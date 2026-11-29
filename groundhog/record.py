@@ -29,6 +29,28 @@ def redact(text: str) -> str:
     return text
 
 
+def read_meta(path: Path) -> dict:
+    """Return the JSON object in the `meta.json` at `path`.
+
+    Raises ValueError naming `path` when the file is not JSON, not an object, or its `errors` (absent
+    means none) is not a list of objects with a string `episode_id`, an int `attempt` and a string `error`.
+    """
+    try:
+        meta = json.loads(Path(path).read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise ValueError(f"{path} is not valid JSON: {e}") from e
+    if not isinstance(meta, dict):
+        raise ValueError(f"{path} is not a JSON object")
+    errors = meta.get("errors", [])
+    ok = isinstance(errors, list) and all(
+        isinstance(x, dict) and isinstance(x.get("episode_id"), str) and type(x.get("attempt")) is int and isinstance(x.get("error"), str)
+        for x in errors
+    )
+    if not ok:
+        raise ValueError(f"{path}: errors is not a list of objects with episode_id, attempt and error")
+    return meta
+
+
 class Recorder:
     """Writes one JSON line per model call to a gzip file."""
 

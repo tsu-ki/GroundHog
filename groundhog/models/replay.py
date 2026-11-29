@@ -22,16 +22,6 @@ class ReplayMismatch(Exception):
         self.missing = missing
 
 
-class ReplayCostMismatch(ReplayMismatch):
-    """The recorded costs of the lines a replay served do not match the source row's cost."""
-
-    def __init__(self, episode_id: str, served: float, recorded: float):
-        Exception.__init__(self, f"episode {episode_id}: the replay served lines costing {served} but the source row says {recorded}")
-        self.episode_id = episode_id
-        self.session = self.index = -1
-        self.missing = False
-
-
 _LINE_KEYS = ("session", "index", "request_hash", "turn", "cost")
 
 

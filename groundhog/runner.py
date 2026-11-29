@@ -23,8 +23,8 @@ from groundhog.models.anthropic import AnthropicModel
 from groundhog.models.base import Model, Turn
 from groundhog.models.gemini import GeminiModel
 from groundhog.models.openai import OpenAIModel
-from groundhog.models.replay import ReplayCostMismatch, ReplayMismatch, ReplayModel
-from groundhog.record import Recorder, redact
+from groundhog.models.replay import ReplayMismatch, ReplayModel
+from groundhog.record import Recorder, read_meta, redact
 from groundhog.table import read_episodes, render
 
 SPEND_PATH = Path("results/spend.jsonl")
@@ -150,19 +150,14 @@ def _load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task
     if not os.environ.get("GROUNDHOG_RUNNER_TOKEN"):
         raise Refused("GROUNDHOG_RUNNER_TOKEN is not set")
     try:
-        meta = json.loads((src / "meta.json").read_text(encoding="utf-8"))
+        meta = read_meta(src / "meta.json")
     except (OSError, ValueError) as e:
-        raise Refused(f"cannot read {src / 'meta.json'}: {e!r}") from e
-    if not isinstance(meta, dict):
-        raise Refused(f"{src / 'meta.json'} is not a JSON object")
+        raise Refused(str(e) if isinstance(e, ValueError) else f"cannot read {src / 'meta.json'}: {e!r}") from e
     absent = [k for k in ("run_id", "models", "repeats", "prices_checked") if k not in meta]
     if absent:
         raise Refused(f"{src / 'meta.json'} has no {absent[0]}")
     if not isinstance(meta["models"], list) or not all(isinstance(m, str) for m in meta["models"]):
         raise Refused(f"{src / 'meta.json'}: models is not a list of strings")
-    errors = meta.get("errors", [])
-    if not isinstance(errors, list) or not all(isinstance(e, dict) and isinstance(e.get("episode_id"), str) for e in errors):
-        raise Refused(f"{src / 'meta.json'}: errors is not a list of objects with an episode_id")
     try:
         rows = read_episodes(src)
     except (OSError, ValueError) as e:
@@ -195,7 +190,10 @@ def _load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task
 
 
 def _validate(cfg: RunConfig) -> tuple[list[tasks.Task], dict[str, money.Price], str]:
-    """Return the selected tasks, the prices of a model run and the price file's date, or raise Refused."""
+    """Return the selected tasks, the prices of a model run and the price file's date, or raise Refused.
+
+    PricesStale propagates for a model run on a stale price file.
+    """
     _check_out(cfg.out)
     if bool(cfg.models) == (cfg.script is not None):
         raise Refused("give either models or a script, not both and not neither")
@@ -312,7 +310,7 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
 
     Raises Refused when the run will not start, PricesStale for a model run on a stale price file, and
     ValueError for a damaged spend file; all before anything is created. `episodes.jsonl` keeps every
-    finished episode; a row there is what marks an episode finished.
+    finished episode.
 
     An episode whose next call would pass its cap ends as capped and the grid goes on; the cap covers all
     attempts of the episode together, and the row's `cost` is everything spent on it.
@@ -321,8 +319,9 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
     After MAX_FAILED_IN_A_ROW such rows in a row the run writes `table.md` and raises RunAborted.
     RunStopped sets `meta["stopped"]` to the cap, writes `table.md` from the finished episodes and
     propagates; the episode in flight gets no row.
-    A replay never re-runs an episode: it raises ReplayMismatch when a request differs from the recording
-    or the cost of the lines served does not match the source row, and any other exception at once.
+    A replay never re-runs an episode: it raises ReplayMismatch when a request differs from the recording,
+    when the capped flag differs from the source row, or when the cost of the lines served differs from the
+    source row (or exceeds it, for an episode that had an error), and any other exception at once.
     """
     replaying = cfg.replay is not None
     slots: list[Slot] = []
@@ -392,7 +391,9 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
             else:
                 too_much = model.cost != cost
             if too_much:
-                raise ReplayCostMismatch(eid, model.cost, cost)
+                raise ReplayMismatch(
+                    eid, -1, -1, missing=False, detail=f"the replay served lines costing {model.cost} but the source row says {cost}"
+                )
             return dataclasses.replace(result, cost=cost)
         if budget is not None:
             with Recorder(out / "transcripts" / f"{eid}.jsonl.gz") as recorder:
