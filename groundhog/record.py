@@ -43,7 +43,10 @@ def read_meta(path: Path) -> dict:
         raise ValueError(f"{path} is not a JSON object")
     errors = meta.get("errors", [])
     ok = isinstance(errors, list) and all(
-        isinstance(x, dict) and isinstance(x.get("episode_id"), str) and type(x.get("attempt")) is int and isinstance(x.get("error"), str)
+        isinstance(x, dict)
+        and isinstance(x.get("episode_id"), str)
+        and type(x.get("attempt")) is int
+        and isinstance(x.get("error"), str)
         for x in errors
     )
     if not ok:
@@ -66,7 +69,15 @@ class Recorder:
         self.close()
 
     def write(
-        self, episode_id: str, session: int, index: int, request: dict, turn: Turn, cost: float, *, started_at: str | None = None
+        self,
+        episode_id: str,
+        session: int,
+        index: int,
+        request: dict,
+        turn: Turn,
+        cost: float,
+        *,
+        started_at: str | None = None,
     ) -> None:
         """Append one line and flush it.
 

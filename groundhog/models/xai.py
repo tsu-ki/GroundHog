@@ -21,7 +21,10 @@ KEY_ENV = "XAI_API_KEY"
 
 def to_request(system: str, messages: list[dict], tools: list[dict], max_tokens: int) -> dict:
     """Return the OpenAI request with `include` added."""
-    return {**openai_adapter.to_request(system, messages, tools, max_tokens), "include": ["reasoning.encrypted_content"]}
+    return {
+        **openai_adapter.to_request(system, messages, tools, max_tokens),
+        "include": ["reasoning.encrypted_content"],
+    }
 
 
 def from_response(resp: dict) -> Turn:

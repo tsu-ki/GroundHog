@@ -159,7 +159,12 @@ class Budget:
                         value = json.loads(line)["cost"]
                     except (ValueError, KeyError, TypeError) as e:
                         raise ValueError(self._damaged(n, "not a JSON object with a cost")) from e
-                    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                    if (
+                        isinstance(value, bool)
+                        or not isinstance(value, (int, float))
+                        or not math.isfinite(value)
+                        or value < 0
+                    ):
                         raise ValueError(self._damaged(n, f"cost {value!r} is not a finite non-negative number"))
                     self._project += value
 

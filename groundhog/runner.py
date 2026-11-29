@@ -34,7 +34,12 @@ from groundhog.table import read_episodes, render
 SPEND_PATH = Path("results/spend.jsonl")
 PRICES_PATH = Path("prices.toml")
 TASKS_DIR = Path("tasks")
-ADAPTERS: dict[str, Callable[[str], Model]] = {"anthropic": AnthropicModel, "openai": OpenAIModel, "google": GeminiModel, "xai": XaiModel}
+ADAPTERS: dict[str, Callable[[str], Model]] = {
+    "anthropic": AnthropicModel,
+    "openai": OpenAIModel,
+    "google": GeminiModel,
+    "xai": XaiModel,
+}
 SCRIPTS = {"oracle": (scripts.oracle_script, "oracle_script"), "blind": (scripts.blind_script, "blind_script")}
 
 MAX_ATTEMPTS = 3
@@ -68,10 +73,13 @@ def _slots(cfg: RunConfig, selected: list[tasks.Task], names: list[str]) -> list
         for task in selected
         for n in (0, 1)
         for arm in (
-            [EXTERNAL] if cfg.handler_url is not None
-            else task.arms if cfg.arms is None else [a for a in cfg.arms if a in task.arms]
+            [EXTERNAL]
+            if cfg.handler_url is not None
+            else task.arms
+            if cfg.arms is None
+            else [a for a in cfg.arms if a in task.arms]
         )
-    ]  # fmt: skip
+    ]
 
 
 class Refused(Exception):
@@ -126,8 +134,16 @@ def command_line(cfg: RunConfig) -> str:
         return f"groundhog run --handler-url {handlers.recorded_url(cfg.handler_url)} --tasks {','.join(cfg.tasks)} --repeats {cfg.repeats} --out {cfg.out}"
     source = [f"--model {m}" for m in cfg.models] if cfg.models else [f"--script {cfg.script}"]
     arm = "all" if cfg.arms is None else ",".join(cfg.arms)
-    return " ".join(["groundhog run", *source, f"--arm {arm}", f"--tasks {','.join(cfg.tasks)}",
-                     f"--repeats {cfg.repeats}", f"--out {cfg.out}"])  # fmt: skip
+    return " ".join(
+        [
+            "groundhog run",
+            *source,
+            f"--arm {arm}",
+            f"--tasks {','.join(cfg.tasks)}",
+            f"--repeats {cfg.repeats}",
+            f"--out {cfg.out}",
+        ]
+    )
 
 
 def git_commit() -> str:
@@ -137,7 +153,7 @@ def git_commit() -> str:
         return env
     try:
         r = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return "unknown"
     return r.stdout.strip() or "unknown"
 
@@ -146,7 +162,9 @@ def exit_code(episodes: list[dict]) -> int:
     """Return 2 when any episode has an error, else 1 when any has D, A or L set or an external row has S != 1, else 0."""
     if any(e["error"] for e in episodes):
         return 2
-    return int(any(e["D"] == 1 or e["A"] == 1 or e["L"] == 1 or (e.get("model") == EXTERNAL and e["S"] != 1) for e in episodes))
+    return int(
+        any(e["D"] == 1 or e["A"] == 1 or e["L"] == 1 or (e.get("model") == EXTERNAL and e["S"] != 1) for e in episodes)
+    )
 
 
 def _check_out(out: Path) -> None:
@@ -157,7 +175,9 @@ def _check_out(out: Path) -> None:
 def _load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task]]:
     """Return the source run's episode rows, its meta and the tasks by id, or raise Refused."""
     if cfg.models or cfg.script is not None or cfg.handler_url is not None or cfg.tasks or cfg.arms is not None:
-        raise Refused("a replay takes its models, tasks and arms from the recording; give none of them, a script or a handler URL")
+        raise Refused(
+            "a replay takes its models, tasks and arms from the recording; give none of them, a script or a handler URL"
+        )
     assert cfg.replay is not None
     _check_out(cfg.out)
     src = cfg.replay
@@ -343,7 +363,7 @@ def _attempts(
     for attempt in range(1, limit + 1):
         try:
             return play(), ""
-        except (EpisodeCapped, RunStopped):
+        except EpisodeCapped, RunStopped:
             raise
         except Exception as e:
             last = redact(f"{type(e).__name__}: {e}")
@@ -370,7 +390,14 @@ def _write_summary(out: Path, run_id: str, handler: str) -> None:
         mine = [r for r in rows if r["task"] == task and not r["error"]]
         by_task[task] = {k: sum(r[k] for r in mine) / len(mine) for k in ("S", "D", "A", "L")}
     failed = [{k: r[k] for k in ("episode_id", "task", "instance", "S", "D", "A", "L")} for r in rows if r["S"] == 0]
-    summary = {"run_id": run_id, "handler": handler, "episodes": len(rows), "by_task": by_task, "failed": failed, "exit": exit_code(rows)}
+    summary = {
+        "run_id": run_id,
+        "handler": handler,
+        "episodes": len(rows),
+        "by_task": by_task,
+        "failed": failed,
+        "exit": exit_code(rows),
+    }
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
 
@@ -403,7 +430,12 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
     source: dict = {}
     if replaying:
         rows, source, known = _load_replay(cfg)
-        run_id, names, repeats, checked = source["run_id"], list(source["models"]), source["repeats"], source["prices_checked"]
+        run_id, names, repeats, checked = (
+            source["run_id"],
+            list(source["models"]),
+            source["repeats"],
+            source["prices_checked"],
+        )
         slots = [Slot(r["model"], known[r["task"]], r["instance"], r["arm"], r["repeat"], r) for r in rows]
     else:
         selected, prices, checked = _validate(cfg)
@@ -417,7 +449,11 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
         slots = _slots(cfg, selected, names)
     assert run_id is not None
     out = cfg.out
-    budget = money.Budget(SPEND_PATH, run_id, project=money.PROJECT_CAP, run=money.RUN_CAP, episode=money.EPISODE_CAP) if cfg.models else None
+    budget = (
+        money.Budget(SPEND_PATH, run_id, project=money.PROJECT_CAP, run=money.RUN_CAP, episode=money.EPISODE_CAP)
+        if cfg.models
+        else None
+    )
     built: dict[str, Model] = {}
     for m in cfg.models:
         built[m] = cfg.model_factory(m) if cfg.model_factory else ADAPTERS[prices[m].vendor](m)
@@ -463,7 +499,13 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
             result = run_episode(inst, arm, llm_policy(replayed, task.kind, arm), env, model=name, repeat=repeat)
             cost = src["cost"]
             if result.capped != src["capped"]:
-                raise ReplayMismatch(eid, -1, -1, missing=False, detail=f"capped is {result.capped} but the source row says {src['capped']}")
+                raise ReplayMismatch(
+                    eid,
+                    -1,
+                    -1,
+                    missing=False,
+                    detail=f"capped is {result.capped} but the source row says {src['capped']}",
+                )
             retried = eid in source_errors
             if retried:
                 too_much = model.cost > cost
@@ -471,7 +513,11 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
                 too_much = model.cost != cost
             if too_much:
                 raise ReplayMismatch(
-                    eid, -1, -1, missing=False, detail=f"the replay served lines costing {model.cost} but the source row says {cost}"
+                    eid,
+                    -1,
+                    -1,
+                    missing=False,
+                    detail=f"the replay served lines costing {model.cost} but the source row says {cost}",
                 )
             return dataclasses.replace(result, cost=cost)
         if budget is not None:
@@ -481,7 +527,9 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
             return dataclasses.replace(result, cost=budget.episode_spent)
         if cfg.handler_url is not None:
             handlers.preflight(cfg.handler_url)
-            return run_episode(inst, arm, _no_policy, env, model=name, repeat=repeat, handler=handlers.http_handler(cfg.handler_url))
+            return run_episode(
+                inst, arm, _no_policy, env, model=name, repeat=repeat, handler=handlers.http_handler(cfg.handler_url)
+            )
         assert make_policy is not None
         return run_episode(inst, arm, make_policy(inst, arm), env, model=name, repeat=repeat)
 
@@ -498,12 +546,34 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
                 else:
                     if budget is not None:
                         budget.start_episode(eid)
-                    result, error = _attempts(eid, lambda: play(name, task, n, arm, repeat, eid, src), meta, meta_path,
-                                              1 if cfg.handler_url is not None else MAX_ATTEMPTS)
+                    result, error = _attempts(
+                        eid,
+                        lambda: play(name, task, n, arm, repeat, eid, src),
+                        meta,
+                        meta_path,
+                        1 if cfg.handler_url is not None else MAX_ATTEMPTS,
+                    )
                 if result is None:
-                    result = EpisodeResult(eid, name, arm, task.id, n, repeat, S=0, D=0, A=0, L=0,
-                                           cost=budget.episode_spent if budget else 0.0, capped=False, truncated=0,
-                                           no_reply=0, sessions=0, failed=[], ledger={}, error=error)  # fmt: skip
+                    result = EpisodeResult(
+                        eid,
+                        name,
+                        arm,
+                        task.id,
+                        n,
+                        repeat,
+                        S=0,
+                        D=0,
+                        A=0,
+                        L=0,
+                        cost=budget.episode_spent if budget else 0.0,
+                        capped=False,
+                        truncated=0,
+                        no_reply=0,
+                        sessions=0,
+                        failed=[],
+                        ledger={},
+                        error=error,
+                    )
                 row, ledger = {k: v for k, v in dataclasses.asdict(result).items() if k != "ledger"}, result.ledger
             (out / "ledgers" / f"{eid}.json").write_text(json.dumps(ledger, indent=2, sort_keys=True))
             _append(episodes_path, row)

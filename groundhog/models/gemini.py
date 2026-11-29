@@ -106,7 +106,9 @@ def from_response(resp: dict) -> Turn:
         args = fc.get("args")
         raw_args = "" if args is None else json.dumps(args)
         calls.append(
-            ToolCall(fc.get("id") or f"call_{len(calls)}", fc["name"], args if isinstance(args, dict) else None, raw_args)
+            ToolCall(
+                fc.get("id") or f"call_{len(calls)}", fc["name"], args if isinstance(args, dict) else None, raw_args
+            )
         )
     reason = cand.get("finish_reason")
     stop: Literal["end", "tool_use", "max_tokens", "other"]
@@ -119,7 +121,9 @@ def from_response(resp: dict) -> Turn:
     return Turn(
         text=text,
         tool_calls=calls,
-        usage=Usage(u["prompt_token_count"], (u.get("candidates_token_count") or 0) + (u.get("thoughts_token_count") or 0)),
+        usage=Usage(
+            u["prompt_token_count"], (u.get("candidates_token_count") or 0) + (u.get("thoughts_token_count") or 0)
+        ),
         model_id=resp.get("model_version") or "",
         stop=stop,
         raw=resp,
@@ -128,7 +132,9 @@ def from_response(resp: dict) -> Turn:
 
 # The SDK retries only when given retry options; without them a 429 reaches the harness, which re-runs the episode at once.
 # Eight attempts wait about two minutes in all (1, 2, 4, ... 60 s), longer than a per-minute quota window.
-RETRY = types.HttpRetryOptions(attempts=8, initial_delay=1.0, max_delay=60.0, http_status_codes=[408, 429, 500, 502, 503, 504])
+RETRY = types.HttpRetryOptions(
+    attempts=8, initial_delay=1.0, max_delay=60.0, http_status_codes=[408, 429, 500, 502, 503, 504]
+)
 
 
 class GeminiModel:

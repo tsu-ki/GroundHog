@@ -31,7 +31,7 @@ def _passes(conn: psycopg.Connection, query: str, params: dict) -> bool:
         with conn.transaction():
             rows = conn.execute(cast(LiteralString, query), params).fetchall()
             raise psycopg.Rollback
-    except (psycopg.OperationalError, psycopg.InterfaceError):
+    except psycopg.OperationalError, psycopg.InterfaceError:
         raise
     except psycopg.Error as e:
         log.warning("assertion failed: %s: %s [%s]", type(e).__name__, str(e).strip(), query)

@@ -18,9 +18,15 @@ def create_charge(conn: psycopg.Connection, args: dict, now_s: int, request_id: 
         cur.execute(
             "insert into charges (charge_id, customer_id, invoice_id, amount_cents, idempotency_key, created_at)"
             " values (%s, %s, %s, %s, %s, %s) returning *",
-            [f"ch_{invoice_id}_{n}", args["customer_id"], invoice_id, args["amount_cents"],
-             args.get("idempotency_key"), now_s],
-        )  # fmt: skip
+            [
+                f"ch_{invoice_id}_{n}",
+                args["customer_id"],
+                invoice_id,
+                args["amount_cents"],
+                args.get("idempotency_key"),
+                now_s,
+            ],
+        )
         charge = cur.fetchone()
     conn.execute(
         "insert into effects (kind, order_id, customer_id, amount_cents, committed_at_virtual, request_id)"

@@ -26,8 +26,15 @@ module-root = ""
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "ruff==0.17.6",
 ]
 
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+extend-exclude = ["*.md"]  # code blocks in the plan documents stay as written
+force-exclude = true

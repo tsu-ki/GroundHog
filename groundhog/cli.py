@@ -19,8 +19,12 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run", help="run the episode grid")
     source = r.add_mutually_exclusive_group(required=True)
-    source.add_argument("--replay", type=Path, metavar="DIR", help="replay a recorded run with no model; the recording fixes the grid")
-    source.add_argument("--model", action="append", dest="models", metavar="ID", help="model id from prices.toml; repeatable")
+    source.add_argument(
+        "--replay", type=Path, metavar="DIR", help="replay a recorded run with no model; the recording fixes the grid"
+    )
+    source.add_argument(
+        "--model", action="append", dest="models", metavar="ID", help="model id from prices.toml; repeatable"
+    )
     source.add_argument("--handler-url", metavar="URL", help="deliver the inbound tasks over HTTP to a handler at URL")
     source.add_argument("--script", choices=sorted(runner.SCRIPTS))
     r.add_argument("--arm", default=None, help="comma list of arms, or all")
@@ -40,7 +44,11 @@ def _run(args: argparse.Namespace) -> int:
     out_dir = args.out or Path("results") / run_id
     try:
         if args.replay is not None:
-            given = [f for f, v in (("--arm", args.arm), ("--tasks", args.tasks), ("--repeats", args.repeats)) if v is not None]
+            given = [
+                f
+                for f, v in (("--arm", args.arm), ("--tasks", args.tasks), ("--repeats", args.repeats))
+                if v is not None
+            ]
             if given:
                 raise runner.Refused(f"{given[0]} cannot be combined with --replay; the recording fixes the grid")
             cfg = runner.RunConfig(out=out_dir, tasks=[], arms=None, repeats=1, replay=args.replay)
@@ -73,7 +81,10 @@ def _run(args: argparse.Namespace) -> int:
         print(out_dir / "table.md")
         return 2
     except runner.RunAborted as e:
-        print(f"aborted: {runner.MAX_FAILED_IN_A_ROW} episodes in a row failed every attempt; last error: {e.last_error}", file=sys.stderr)
+        print(
+            f"aborted: {runner.MAX_FAILED_IN_A_ROW} episodes in a row failed every attempt; last error: {e.last_error}",
+            file=sys.stderr,
+        )
         return 2
     except ReplayMismatch as e:
         print(f"replay failed: {e}", file=sys.stderr)

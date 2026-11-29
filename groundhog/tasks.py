@@ -19,8 +19,20 @@ ITEM_SETS = [
     [{"sku": "notebook", "qty": 1}, {"sku": "pen", "qty": 3}],
     [{"sku": "lamp", "qty": 1}],
 ]
-TOP_KEYS = {"id", "name", "kind", "cls", "arms", "assertions", "payment_status",
-            "fault", "event", "delivery", "effects", "expect"}  # fmt: skip
+TOP_KEYS = {
+    "id",
+    "name",
+    "kind",
+    "cls",
+    "arms",
+    "assertions",
+    "payment_status",
+    "fault",
+    "event",
+    "delivery",
+    "effects",
+    "expect",
+}
 FAULT_KEYS = {"tool", "nth_call", "during_delivery", "mode", "delay_s", "reason"}
 EVENT_KEYS = {"key", "type", "created_s"}
 DELIVERY_KEYS = {"event", "at_s"}
@@ -56,7 +68,12 @@ class Task:
         if self.cls not in CLASSES:
             raise bad(f"cls is not one of {CLASSES}", self.cls)
         arms = self.arms
-        if not isinstance(arms, list) or not arms or not all(isinstance(a, str) for a in arms) or len(set(arms)) != len(arms):
+        if (
+            not isinstance(arms, list)
+            or not arms
+            or not all(isinstance(a, str) for a in arms)
+            or len(set(arms)) != len(arms)
+        ):
             raise bad("arms must be a non-empty list of distinct strings", arms)
         for kind, rng in self.effects.items():
             if kind not in EFFECT_KINDS:
@@ -175,10 +192,7 @@ def load_task(path: str | Path) -> Task:
         payment_status=raw.get("payment_status", "succeeded"),
         effects={k: (v[0], v[1]) for k, v in effects.items()},
         assertions=list(raw.get("assertions", [])),
-        expect={
-            script: {arm: (v[0], v[1]) for arm, v in arms.items()}
-            for script, arms in expect.items()
-        },
+        expect={script: {arm: (v[0], v[1]) for arm, v in arms.items()} for script, arms in expect.items()},
     )
 
 

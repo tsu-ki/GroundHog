@@ -7,7 +7,11 @@ import anthropic
 
 from groundhog.models.base import ToolCall, Turn, Usage
 
-_STOP: dict[str, Literal["end", "tool_use", "max_tokens"]] = {"end_turn": "end", "tool_use": "tool_use", "max_tokens": "max_tokens"}
+_STOP: dict[str, Literal["end", "tool_use", "max_tokens"]] = {
+    "end_turn": "end",
+    "tool_use": "tool_use",
+    "max_tokens": "max_tokens",
+}
 
 
 # The dumped response carries null fields (caller, toolset_name, citations) that the request type refuses.
@@ -58,9 +62,7 @@ def to_request(system: str, messages: list[dict], tools: list[dict], max_tokens:
     return {
         "system": system,
         "max_tokens": max_tokens,
-        "tools": [
-            {"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools
-        ],
+        "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools],
         "messages": out,
     }
 
@@ -74,7 +76,9 @@ def from_response(resp: dict) -> Turn:
         if b["type"] == "tool_use"
     ]
     u = resp["usage"]
-    tokens = (u["input_tokens"] or 0) + (u.get("cache_creation_input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0)
+    tokens = (
+        (u["input_tokens"] or 0) + (u.get("cache_creation_input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0)
+    )
     return Turn(
         text=text,
         tool_calls=calls,

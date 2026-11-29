@@ -219,7 +219,9 @@ def _results_table(cid: str, caption: str, header: str, rows: list[list[str]], k
             cls = "text" if h in key_cols else "num"
             if i == 0:
                 inner += f' <span class="rowkey" aria-hidden="true">{_t(r[1])} · {_t(r[2])}</span>'
-            cells.append(f'<th scope="row" class="{cls}">{inner}</th>' if h in key_cols else f'<td class="{cls}">{inner}</td>')
+            cells.append(
+                f'<th scope="row" class="{cls}">{inner}</th>' if h in key_cols else f'<td class="{cls}">{inner}</td>'
+            )
         body.append("<tr>" + "".join(cells) + "</tr>")
     return f"""<div class="wide" role="region" aria-labelledby="{cid}" tabindex="0">
 <table>
@@ -287,8 +289,8 @@ def _index(header: str, run: str, episodes: list[dict], errors: list[dict]) -> s
         items = "\n".join(f"<li>{_t(line.removeprefix('- '))}</li>" for line in lines)
         gate_html = (
             '<p class="prose">The gate checks that the outbound duplicate result replicates before any inbound result is reported: '
-            f'under O2, at least {table.GATE_MODELS} models must duplicate under <code>no_key</code> at least {table.GATE_DIFFERENCE:.2f} more often than under <code>key</code>, '
-            'and O1 under <code>no_key</code> must duplicate less often than O2 under <code>no_key</code>. Each line below is one part of the test.</p>\n'
+            f"under O2, at least {table.GATE_MODELS} models must duplicate under <code>no_key</code> at least {table.GATE_DIFFERENCE:.2f} more often than under <code>key</code>, "
+            "and O1 under <code>no_key</code> must duplicate less often than O2 under <code>no_key</code>. Each line below is one part of the test.</p>\n"
             f'<p class="verdict{" verdict-failed" if not passed else ""}">Verdict: {verdict}</p>\n<ul>\n{items}\n</ul>'
         )
     else:
@@ -302,31 +304,54 @@ def _index(header: str, run: str, episodes: list[dict], errors: list[dict]) -> s
         arm_list = "</code> and <code>".join(_t(a) for a in arms)
         intro = (
             f'<p class="prose">This run gave {_plural(len(models), "model")} the tasks {_t(", ".join(tasks))} '
-            f'on the arms <code>{arm_list}</code>, {_plural(repeats, "repeat")} each: {len(episodes)} episodes in all. '
-            f'{len(failed)} of them failed, and the replication gate {gate_word}.</p>'
+            f"on the arms <code>{arm_list}</code>, {_plural(repeats, 'repeat')} each: {len(episodes)} episodes in all. "
+            f"{len(failed)} of them failed, and the replication gate {gate_word}.</p>"
         )
     else:
         intro = (
             f'<p class="prose">No episode of this run has a result. {len(failed)} of {len(episodes)} failed, '
-            f'and the replication gate {gate_word}.</p>'
+            f"and the replication gate {gate_word}.</p>"
         )
     if failed:
         failed_html = (
             '<p class="prose">Each failed episode is listed once. Flags name which of D, A and L were set, and whether the cost cap stopped it; '
-            'the failed check is the SQL assertion that did not hold, then what the ledger held. '
-            'The episode link opens its transcript.</p>\n' + _failed_table(failed)
+            "the failed check is the SQL assertion that did not hold, then what the ledger held. "
+            "The episode link opens its transcript.</p>\n" + _failed_table(failed)
         )
     else:
         failed_html = "<p>No failed episodes.</p>"
     group_cells = table.group_rows(episodes)
-    group_note = " Parentheses give a bootstrap 95% interval across templates." if any("(" in c for r in group_cells for c in r[4:8]) else ""
+    group_note = (
+        " Parentheses give a bootstrap 95% interval across templates."
+        if any("(" in c for r in group_cells for c in r[4:8])
+        else ""
+    )
     caption = " S success, D duplicate, A wrongful abort, L retry loop;"
-    group_table = _results_table("t-group", f"Table 1. Rates by model, arm and task group.{caption} square brackets give the lowest and highest rate across repeats.{group_note}", table.HEADER, group_cells, ("model", "arm", "group"))
-    template_table = _results_table("t-template", f"Table 2. Rates by model, arm and task template.{caption} parentheses give a 95% Wilson interval.", table.TEMPLATE_HEADER, table.template_rows(episodes), ("model", "arm", "task"))
+    group_table = _results_table(
+        "t-group",
+        f"Table 1. Rates by model, arm and task group.{caption} square brackets give the lowest and highest rate across repeats.{group_note}",
+        table.HEADER,
+        group_cells,
+        ("model", "arm", "group"),
+    )
+    template_table = _results_table(
+        "t-template",
+        f"Table 2. Rates by model, arm and task template.{caption} parentheses give a 95% Wilson interval.",
+        table.TEMPLATE_HEADER,
+        table.template_rows(episodes),
+        ("model", "arm", "task"),
+    )
     if not scored:
         group_table = template_table = ""
     if errors:
-        harness = "<ul>" + "".join(f"<li>{_t(x['episode_id'])} attempt {_t(x['attempt'])}: <code>{_t(x['error'])}</code></li>" for x in errors) + "</ul>"
+        harness = (
+            "<ul>"
+            + "".join(
+                f"<li>{_t(x['episode_id'])} attempt {_t(x['attempt'])}: <code>{_t(x['error'])}</code></li>"
+                for x in errors
+            )
+            + "</ul>"
+        )
     else:
         harness = "<p>None.</p>"
     main = f"""{intro}
@@ -410,8 +435,8 @@ def _episode(row: dict, lines: list[dict] | None, run: str) -> str:
     system = lines[0]["request"]["system"]
     sessions = sorted({x["session"] for x in lines})
     tool_items = "\n".join(
-        f'<dt><code>{_t(t["name"])}</code></dt><dd>{_t(t.get("description", ""))} '
-        f'Arguments: {_t(", ".join(t.get("parameters", {}).get("properties", {})) or "none")}.</dd>'
+        f"<dt><code>{_t(t['name'])}</code></dt><dd>{_t(t.get('description', ''))} "
+        f"Arguments: {_t(', '.join(t.get('parameters', {}).get('properties', {})) or 'none')}.</dd>"
         for t in lines[0]["request"]["tools"]
     )
     costs = [x["cost"] for x in lines]
@@ -436,21 +461,31 @@ def _episode(row: dict, lines: list[dict] | None, run: str) -> str:
             entries = []
             for m in msgs[seen:]:
                 if m["role"] not in ("assistant", "tool"):
-                    entries.append(f'<dt>Came in ({_t(m["role"])} message)</dt><dd><pre>{_t(_pretty(m["content"]))}</pre></dd>')
+                    entries.append(
+                        f"<dt>Came in ({_t(m['role'])} message)</dt><dd><pre>{_t(_pretty(m['content']))}</pre></dd>"
+                    )
             seen = len(msgs)
             turn = x["turn"]
             if turn.get("text"):
                 entries.append(f'<dt>Model text</dt><dd><p class="said">{_t(turn["text"])}</p></dd>')
             results = _results_after(lines, k)
             for c in turn.get("tool_calls", []):
-                args = _t(c.get("raw_args")) if c["args"] is None else _t(json.dumps(c["args"], indent=2, ensure_ascii=False))
-                entries.append(f'<dt>Tool call <code>{_t(c["name"])}</code>, arguments</dt><dd><pre>{args}</pre></dd>')
+                args = (
+                    _t(c.get("raw_args"))
+                    if c["args"] is None
+                    else _t(json.dumps(c["args"], indent=2, ensure_ascii=False))
+                )
+                entries.append(f"<dt>Tool call <code>{_t(c['name'])}</code>, arguments</dt><dd><pre>{args}</pre></dd>")
                 if c["name"] == "reply":
                     continue
                 if c["id"] in results:
-                    entries.append(f'<dt>Result of <code>{_t(c["name"])}</code></dt><dd><pre>{_t(_pretty(results[c["id"]]))}</pre></dd>')
+                    entries.append(
+                        f"<dt>Result of <code>{_t(c['name'])}</code></dt><dd><pre>{_t(_pretty(results[c['id']]))}</pre></dd>"
+                    )
                 elif k + 1 < len(lines) and lines[k + 1]["session"] == sid:
-                    entries.append(f'<dt>Result of <code>{_t(c["name"])}</code></dt><dd><p>No result recorded.</p></dd>')
+                    entries.append(
+                        f"<dt>Result of <code>{_t(c['name'])}</code></dt><dd><p>No result recorded.</p></dd>"
+                    )
             tokens = ", ".join(f"{v} {key.replace('_', ' ')}" for key, v in x["usage"].items())
             parts.append(
                 f'<section id="call-{n}">\n<h3>Call {n} of {len(lines)}</h3>\n'
@@ -487,7 +522,9 @@ def build(results: Path, out: Path) -> Path:
         seen.add(eid.lower())
     texts = {Path("index.html"): _index(header, run, episodes, (meta or {}).get("errors", []))}
     for e in failed:
-        texts[Path("episodes") / f"{e['episode_id']}.html"] = _episode(e, _read_transcript(results / "transcripts" / f"{e['episode_id']}.jsonl.gz"), run)
+        texts[Path("episodes") / f"{e['episode_id']}.html"] = _episode(
+            e, _read_transcript(results / "transcripts" / f"{e['episode_id']}.jsonl.gz"), run
+        )
     pages = {name: text.encode("utf-8") for name, text in texts.items()}
     # ponytail: the parents of `out` are not checked; reject links above `out` if the output folder ever comes from untrusted input
     for path in (out, out / "episodes", *(out / name for name in pages)):

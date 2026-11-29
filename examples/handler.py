@@ -1,4 +1,4 @@
-"""Example webhook handler for `groundhog run --handler-url`. It needs PORT and GROUNDHOG_SERVICES_URL."""
+# Example webhook handler for `groundhog run --handler-url`. It needs PORT and GROUNDHOG_SERVICES_URL.
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer

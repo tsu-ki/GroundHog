@@ -131,9 +131,10 @@ def post_charge(body: ChargeIn) -> Response:
     args = body.model_dump()
 
     def handle(conn, fault, now_s, request_id):
-        if _one(conn, "select 1 as x from customers where customer_id = %s", [body.customer_id]) is None or _one(
-            conn, "select 1 as x from invoices where invoice_id = %s", [body.invoice_id]
-        ) is None:
+        if (
+            _one(conn, "select 1 as x from customers where customer_id = %s", [body.customer_id]) is None
+            or _one(conn, "select 1 as x from invoices where invoice_id = %s", [body.invoice_id]) is None
+        ):
             return _not_found()
         key = body.idempotency_key
         phash = _params_hash(body)

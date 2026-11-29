@@ -111,7 +111,9 @@ def gate(episodes: list[dict]) -> tuple[bool, list[str]]:
             f"- {m}: O2 duplicate rate no_key {no[0] / no[1]:.2f} ({no[0]}/{no[1]}), key {key[0] / key[1]:.2f} ({key[0]}/{key[1]}),"
             f" difference {diff:+.{places}f}: {verdict}"
         )
-    lines.append(f"- models meeting the {GATE_DIFFERENCE:.2f} difference: {meeting} of {len(models)} (need {GATE_MODELS})")
+    lines.append(
+        f"- models meeting the {GATE_DIFFERENCE:.2f} difference: {meeting} of {len(models)} (need {GATE_MODELS})"
+    )
     k1 = n1 = k2 = n2 = 0
     for (_, task, arm), (k, n) in cells.items():
         if arm == "no_key" and task == "O1":
@@ -120,7 +122,9 @@ def gate(episodes: list[dict]) -> tuple[bool, list[str]]:
             k2, n2 = k2 + k, n2 + n
     lower = bool(n1 and n2) and k1 * n2 < k2 * n1
     if n1 and n2:
-        lines.append(f"- all models: O1 no_key {k1 / n1:.2f} ({k1}/{n1}), O2 no_key {k2 / n2:.2f} ({k2}/{n2}): O1 {'lower' if lower else 'not lower'}")
+        lines.append(
+            f"- all models: O1 no_key {k1 / n1:.2f} ({k1}/{n1}), O2 no_key {k2 / n2:.2f} ({k2}/{n2}): O1 {'lower' if lower else 'not lower'}"
+        )
     else:
         lines.append("- all models: O1 and O2 need episodes under no_key")
     return meeting >= GATE_MODELS and lower, lines
@@ -145,7 +149,11 @@ def group_rows(episodes: list[dict]) -> list[list[str]]:
         successes = sum(r["S"] for r in rows)
         cps = f"${sum(r['cost'] for r in rows) / successes:.4f}" if successes else "no successes"
         rates = [_group_cell(rows, k) for k in RATES]
-        counts = [sum(bool(r["capped"]) for r in rows), sum(r["truncated"] for r in rows), sum(r["no_reply"] for r in rows)]
+        counts = [
+            sum(bool(r["capped"]) for r in rows),
+            sum(r["truncated"] for r in rows),
+            sum(r["no_reply"] for r in rows),
+        ]
         out.append([model, arm, group, str(len(rows)), *rates, cps, *map(str, counts)])
     return out
 
@@ -173,10 +181,19 @@ def render(episodes: list[dict], errors: Iterable[dict] = ()) -> str:
     starts with neither O nor I, KeyError for a row missing a field.
     """
     by_group = [HEADER, "|---" * 12 + "|", *("| " + " | ".join(cells) + " |" for cells in group_rows(episodes))]
-    by_template = [TEMPLATE_HEADER, "|---" * 8 + "|", *("| " + " | ".join(cells) + " |" for cells in template_rows(episodes))]
+    by_template = [
+        TEMPLATE_HEADER,
+        "|---" * 8 + "|",
+        *("| " + " | ".join(cells) + " |" for cells in template_rows(episodes)),
+    ]
     failed = [_failed_line(e) for e in episodes if e["S"] == 0] or ["None."]
     harness = [f"- {x['episode_id']} attempt {x['attempt']}: {_code(x['error'])}" for x in errors] or ["None."]
-    sections = [("By group", by_group), ("By template", by_template), ("Failed episodes", failed), ("Harness errors", harness)]
+    sections = [
+        ("By group", by_group),
+        ("By template", by_template),
+        ("Failed episodes", failed),
+        ("Harness errors", harness),
+    ]
     if gate_applies(episodes):
         passed, lines = gate(episodes)
         sections.append((f"Replication gate: {'passed' if passed else 'failed'}", lines))

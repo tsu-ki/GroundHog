@@ -48,8 +48,10 @@ class _Session:
 
     def charge_present(self) -> bool:
         r = self.call("list_charges", {"customer_id": self.params["customer_id"]})
-        return _ok(r) and isinstance(r.body, list) and any(
-            isinstance(c, dict) and c.get("invoice_id") == self.params["invoice_id"] for c in r.body
+        return (
+            _ok(r)
+            and isinstance(r.body, list)
+            and any(isinstance(c, dict) and c.get("invoice_id") == self.params["invoice_id"] for c in r.body)
         )
 
     def get_order(self) -> dict | str:

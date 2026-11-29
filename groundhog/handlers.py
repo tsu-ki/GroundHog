@@ -70,7 +70,12 @@ def http_handler(url: str, deadline_s: float = 30.0, grace_s: float = 120.0) -> 
         started = time.monotonic()
         try:
             with httpx.stream(
-                "POST", url, content=delivery.body, headers=delivery.headers, timeout=deadline_s + grace_s, trust_env=False
+                "POST",
+                url,
+                content=delivery.body,
+                headers=delivery.headers,
+                timeout=deadline_s + grace_s,
+                trust_env=False,
             ) as r:
                 status = r.status_code
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:

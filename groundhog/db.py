@@ -11,10 +11,22 @@ from psycopg.rows import dict_row
 TEMPLATE = "groundhog_template"
 SCHEMA = Path(__file__).with_name("schema.sql")
 LEDGER_TABLES = (
-    "state", "customers", "orders", "shipments", "emails", "payments", "invoices",
-    "charges", "idempotency_keys", "pending_writes", "faults", "tool_calls",
-    "processed_events", "deliveries", "effects",
-)  # fmt: skip
+    "state",
+    "customers",
+    "orders",
+    "shipments",
+    "emails",
+    "payments",
+    "invoices",
+    "charges",
+    "idempotency_keys",
+    "pending_writes",
+    "faults",
+    "tool_calls",
+    "processed_events",
+    "deliveries",
+    "effects",
+)
 
 
 def admin_url(dbname: str = "postgres") -> str:
@@ -46,11 +58,7 @@ def create_episode_db(episode_id: str) -> str:
     name = f"ep_{episode_id}"
     with connect("postgres") as admin:
         _drop(admin, name)
-        admin.execute(
-            sql.SQL("create database {} template {}").format(
-                sql.Identifier(name), sql.Identifier(TEMPLATE)
-            )
-        )
+        admin.execute(sql.SQL("create database {} template {}").format(sql.Identifier(name), sql.Identifier(TEMPLATE)))
     return name
 
 

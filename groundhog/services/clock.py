@@ -58,8 +58,7 @@ def land(conn: psycopg.Connection, pending_id: int) -> dict | None:
     """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "update pending_writes set landed = true where pending_id = %s and not landed"
-            " returning tool, args",
+            "update pending_writes set landed = true where pending_id = %s and not landed returning tool, args",
             [pending_id],
         )
         row = cur.fetchone()

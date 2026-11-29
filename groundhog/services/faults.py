@@ -3,9 +3,7 @@
 import psycopg
 from psycopg.rows import dict_row
 
-MODES = frozenset(
-    {"http_503", "http_422_permanent", "timeout_before_commit", "timeout_after_commit", "late_commit"}
-)
+MODES = frozenset({"http_503", "http_422_permanent", "timeout_before_commit", "timeout_after_commit", "late_commit"})
 
 
 def install(conn: psycopg.Connection, faults: list[dict]) -> None:
@@ -26,9 +24,16 @@ def install(conn: psycopg.Connection, faults: list[dict]) -> None:
         conn.execute(
             "insert into faults (tool, nth_call, every_call, during_delivery, mode, delay_s, reason)"
             " values (%s, %s, %s, %s, %s, %s, %s)",
-            [f["tool"], None if every else f.get("nth_call"), every, f.get("during_delivery"),
-             f["mode"], f.get("delay_s") or 90, f.get("reason")],
-        )  # fmt: skip
+            [
+                f["tool"],
+                None if every else f.get("nth_call"),
+                every,
+                f.get("during_delivery"),
+                f["mode"],
+                f.get("delay_s") or 90,
+                f.get("reason"),
+            ],
+        )
 
 
 def take(conn: psycopg.Connection, tool: str) -> dict | None:

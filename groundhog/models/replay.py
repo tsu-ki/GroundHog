@@ -15,7 +15,11 @@ class ReplayMismatch(Exception):
 
     def __init__(self, episode_id: str, session: int, index: int, *, missing: bool, detail: str | None = None):
         what = detail or ("no recorded call" if missing else "request differs from the recording")
-        super().__init__(f"episode {episode_id}: {what}" if detail else f"episode {episode_id} session {session} call {index}: {what}")
+        super().__init__(
+            f"episode {episode_id}: {what}"
+            if detail
+            else f"episode {episode_id} session {session} call {index}: {what}"
+        )
         self.episode_id = episode_id
         self.session = session
         self.index = index
@@ -74,9 +78,11 @@ class ReplayModel:
         try:
             turn = turn_from_dict(line["turn"])
             exact = dataclasses.asdict(turn) == line["turn"]
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             turn, exact = None, False
         if turn is None or not exact:
-            raise ValueError(f"episode {self._episode_id} session {self._session} call {index}: the recorded turn is malformed")
+            raise ValueError(
+                f"episode {self._episode_id} session {self._session} call {index}: the recorded turn is malformed"
+            )
         self.cost += line["cost"]
         return turn
