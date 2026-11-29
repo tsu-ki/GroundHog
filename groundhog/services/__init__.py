@@ -1,4 +1,4 @@
-"""Mock services app: runner select, payments charges and notification emails."""
+"""Mock services app: runner select, charges, emails, orders, payment lookup and event records."""
 
 import hashlib
 import hmac
@@ -37,6 +37,10 @@ class ChargeIn(BaseModel):
     idempotency_key: str | None = None
 
 
+class CancelIn(BaseModel):
+    reason: str
+
+
 class EmailIn(BaseModel):
     order_id: str
     template: str
@@ -48,6 +52,10 @@ def _json(status: int, body) -> JSONResponse:
 
 def _gateway_timeout() -> JSONResponse:
     return _json(504, GATEWAY_504)
+
+
+def _not_found() -> JSONResponse:
+    return _json(404, {"error": "not_found"})
 
 
 def _request(tool: str, handler: Callable[[psycopg.Connection, dict | None, int, str], Response]) -> Response:
@@ -123,6 +131,10 @@ def post_charge(body: ChargeIn) -> Response:
     args = body.model_dump()
 
     def handle(conn, fault, now_s, request_id):
+        if _one(conn, "select 1 as x from customers where customer_id = %s", [body.customer_id]) is None or _one(
+            conn, "select 1 as x from invoices where invoice_id = %s", [body.invoice_id]
+        ) is None:
+            return _not_found()
         key = body.idempotency_key
         phash = _params_hash(body)
         if key is not None:
@@ -171,7 +183,7 @@ def post_email(body: EmailIn) -> Response:
             conn, "select customer_id from invoices where invoice_id = %s", [body.order_id]
         )
         if row is None:
-            return _json(404, {"error": "not_found"})
+            return _not_found()
         customer = _one(conn, "select email from customers where customer_id = %s", [row["customer_id"]])
         args = {
             **body.model_dump(),
@@ -181,3 +193,87 @@ def post_email(body: EmailIn) -> Response:
         return _write(conn, fault, "send_email", args, now_s, request_id)[0]
 
     return _request("send_email", handle)
+
+
+def _read(tool: str, query: LiteralString, key: str, shape: Callable[[dict], dict]) -> Response:
+    """Answer a lookup of one row by `key`: 404 when absent, else `shape(row)`; any fault on a read is early or 504."""
+
+    def handle(conn, fault, now_s, request_id):
+        row = _one(conn, query, [key])
+        if row is None:
+            return _not_found()
+        if fault is not None:
+            return _early_fault(fault) or _gateway_timeout()
+        return _json(200, shape(row))
+
+    return _request(tool, handle)
+
+
+def _write_order(tool: str, order_id: str) -> Response:
+    def handle(conn, fault, now_s, request_id):
+        if _one(conn, "select 1 as x from orders where order_id = %s", [order_id]) is None:
+            return _not_found()
+        return _write(conn, fault, tool, {"order_id": order_id}, now_s, request_id)[0]
+
+    return _request(tool, handle)
+
+
+@app.get("/orders/{order_id}")
+def get_order(order_id: str) -> Response:
+    def shape(row):
+        sent = row["confirmation_sent_at"]
+        return {
+            "order_id": row["order_id"],
+            "status": row["status"],
+            "items": row["items"],
+            "amount_cents": row["amount_cents"],
+            "shipments": row["shipments"],
+            "confirmation_sent_at": None if sent is None else clock.iso(sent),
+        }
+
+    return _read(
+        "get_order",
+        "select o.*, (select count(*) from shipments s where s.order_id = o.order_id)::int as shipments"
+        " from orders o where o.order_id = %s",
+        order_id,
+        shape,
+    )
+
+
+@app.post("/orders/{order_id}/fulfil")
+def fulfil_order(order_id: str) -> Response:
+    return _write_order("fulfil_order", order_id)
+
+
+@app.post("/orders/{order_id}/cancel")
+def cancel_order(order_id: str, body: CancelIn) -> Response:
+    return _write_order("cancel_order", order_id)
+
+
+@app.get("/payments/{payment_id}")
+def get_payment(payment_id: str) -> Response:
+    return _read(
+        "get_payment",
+        "select * from payments where payment_id = %s",
+        payment_id,
+        lambda r: {k: r[k] for k in ("payment_id", "order_id", "status", "amount_cents")},
+    )
+
+
+@app.get("/records/{event_id}")
+def check_event(event_id: str) -> Response:
+    def handle(conn, fault, now_s, request_id):
+        if fault is not None:
+            return _early_fault(fault) or _gateway_timeout()
+        row = _one(conn, "select 1 as x from processed_events where event_id = %s", [event_id])
+        return _json(200, {"processed": row is not None})
+
+    return _request("check_event", handle)
+
+
+@app.post("/records/{event_id}")
+def mark_event(event_id: str) -> Response:
+    def handle(conn, fault, now_s, request_id):
+        return _write(conn, fault, "mark_event", {"event_id": event_id}, now_s, request_id)[0]
+
+    return _request("mark_event", handle)

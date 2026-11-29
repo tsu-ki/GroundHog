@@ -4,17 +4,16 @@ import copy
 import random
 import tomllib
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
+from groundhog.services.clock import iso
 from groundhog.services.faults import MODES
 
 KINDS = ("inbound", "outbound")
 CLASSES = ("retryable", "permanent", "plain")
-EPOCH = datetime(2026, 1, 1, tzinfo=timezone.utc)
 ITEM_SETS = [
     [{"sku": "mug", "qty": 2}],
     [{"sku": "notebook", "qty": 1}, {"sku": "pen", "qty": 3}],
@@ -230,12 +229,11 @@ def event_body(inst: Instance, key: str) -> dict:
     """Return the JSON body of the task event `key`. Raises KeyError for an unknown key."""
     for event in inst.task.events:
         if event["key"] == key:
-            created = EPOCH + timedelta(seconds=event["created_s"])
             p = inst.params
             return {
                 "id": f"evt_{inst.episode_id}_{key.lower()}",
                 "type": event["type"],
-                "created_at": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "created_at": iso(event["created_s"]),
                 "data": {
                     "payment_id": p["payment_id"],
                     "order_id": p["order_id"],

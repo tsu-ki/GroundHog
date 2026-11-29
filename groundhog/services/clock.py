@@ -1,5 +1,7 @@
 """Virtual clock and held (late) writes. Callers own the transaction."""
 
+from datetime import datetime, timedelta, timezone
+
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -7,6 +9,12 @@ from psycopg.types.json import Jsonb
 from groundhog.services.writes import WRITES
 
 TICK_S = 5
+EPOCH = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def iso(seconds: int) -> str:
+    """Return virtual `seconds` from the epoch as `YYYY-MM-DDTHH:MM:SSZ`."""
+    return (EPOCH + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def now(conn: psycopg.Connection) -> int:
