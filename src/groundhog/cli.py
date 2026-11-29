@@ -1,7 +1,6 @@
 """Command line: `groundhog run`, `groundhog table` and `groundhog report`."""
 
 import argparse
-import os
 import sys
 import traceback
 from pathlib import Path
@@ -100,7 +99,10 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _harness_errors(meta_path: Path) -> list[dict]:
-    """Return `errors` from `meta_path` ([] when the file or the key is absent). Raises ValueError naming the path for a damaged file."""
+    """Return `errors` from `meta_path` ([] when the file or the key is absent).
+
+    Raises ValueError naming the path for a damaged file.
+    """
     if not meta_path.exists():
         return []
     return read_meta(meta_path).get("errors", [])

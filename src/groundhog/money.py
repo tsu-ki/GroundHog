@@ -5,7 +5,7 @@ import math
 import os
 import tomllib
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from groundhog.loop import MAX_TOKENS
@@ -92,7 +92,7 @@ def load_prices(path="prices.toml", *, live: bool, today: date | None = None) ->
     data = _read(path)
     checked = _checked(data)
     if live:
-        now = today if today is not None else datetime.now(timezone.utc).date()
+        now = today if today is not None else datetime.now(UTC).date()
         if checked != now:
             raise PricesStale(f"prices.toml was checked on {checked}, today is {now}")
     models = data.get("models")

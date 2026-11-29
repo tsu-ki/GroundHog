@@ -1,6 +1,6 @@
 """Virtual clock and held (late) writes. Callers own the transaction."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 from psycopg.rows import dict_row
@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 from groundhog.services.writes import WRITES
 
 TICK_S = 5
-EPOCH = datetime(2026, 1, 1, tzinfo=timezone.utc)
+EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def iso(seconds: int) -> str:

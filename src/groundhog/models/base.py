@@ -50,7 +50,10 @@ class Turn:
 
 
 def turn_from_dict(d: dict) -> Turn:
-    """Return the Turn that `dataclasses.asdict` turned into `d`. Raises KeyError, TypeError or ValueError for a dict that is not one."""
+    """Return the Turn that `dataclasses.asdict` turned into `d`.
+
+    Raises KeyError, TypeError or ValueError for a dict that is not one.
+    """
     return Turn(
         d["text"],
         [ToolCall(**c) for c in d["tool_calls"]],

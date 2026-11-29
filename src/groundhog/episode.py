@@ -14,7 +14,6 @@ from groundhog.services import clock, faults
 from groundhog.tasks import Instance, instruction
 from groundhog.tools import Tools
 
-
 EXTERNAL = "external"
 """Arm and model name of an episode delivered to an external handler."""
 

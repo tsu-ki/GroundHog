@@ -56,7 +56,7 @@ class Task:
     assertions: list[str]
     expect: dict[str, dict[str, tuple[int, int]]]
 
-    def __post_init__(self) -> None:
+    def __post_init__(self) -> None:  # noqa: C901  a flat list of independent refusals
         """Raise ValueError, naming the task id and the value, for an inconsistent task."""
         tid = self.id
 
@@ -143,7 +143,7 @@ def _require(table: dict, keys: tuple[str, ...], where: str) -> None:
             raise ValueError(f"{where} is missing key {key!r}")
 
 
-def load_task(path: str | Path) -> Task:
+def load_task(path: str | Path) -> Task:  # noqa: C901  a flat list of independent refusals
     """Parse one task file. Raises ValueError for invalid content; the message names the file or the task id."""
     path = Path(path)
     with path.open("rb") as f:

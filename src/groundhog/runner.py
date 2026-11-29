@@ -7,7 +7,7 @@ import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -17,12 +17,12 @@ from groundhog import db, handlers, money, record, runconfig, tasks
 from groundhog.delivery import Delivery, SessionResult
 from groundhog.episode import EXTERNAL, Env, EpisodeResult, run_episode
 from groundhog.loop import llm_policy
-from groundhog.money import EpisodeCapped, RunStopped
 from groundhog.models.base import Model, Turn
 from groundhog.models.replay import ReplayMismatch, ReplayModel
+from groundhog.money import EpisodeCapped, RunStopped
 from groundhog.record import Recorder, redact
-from groundhog.tools import Tools
 from groundhog.table import read_episodes, render
+from groundhog.tools import Tools
 
 SPEND_PATH = Path("results/spend.jsonl")
 
@@ -81,7 +81,7 @@ def default_services() -> httpx.Client:
 
 def new_run_id() -> str:
     """Return the current UTC time as `yyyymmdd-hhmmss`."""
-    return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
 
 
 def command_line(cfg: runconfig.RunConfig) -> str:
@@ -92,7 +92,10 @@ def command_line(cfg: runconfig.RunConfig) -> str:
     if cfg.replay is not None:
         return f"groundhog run --replay {cfg.replay} --out {cfg.out}"
     if cfg.handler_url is not None:
-        return f"groundhog run --handler-url {handlers.recorded_url(cfg.handler_url)} --tasks {','.join(cfg.tasks)} --repeats {cfg.repeats} --out {cfg.out}"
+        return (
+            f"groundhog run --handler-url {handlers.recorded_url(cfg.handler_url)} --tasks {','.join(cfg.tasks)} "
+            f"--repeats {cfg.repeats} --out {cfg.out}"
+        )
     source = [f"--model {m}" for m in cfg.models] if cfg.models else [f"--script {cfg.script}"]
     arm = "all" if cfg.arms is None else ",".join(cfg.arms)
     return " ".join(
@@ -120,7 +123,9 @@ def git_commit() -> str:
 
 
 def exit_code(episodes: list[dict]) -> int:
-    """Return 2 when any episode has an error, else 1 when any has D, A or L set or an external row has S != 1, else 0."""
+    """Return 2 when any episode has an error, 1 when any has D, A or L set
+    or an external row has S != 1, else 0.
+    """
     if any(e["error"] for e in episodes):
         return 2
     return int(
@@ -145,7 +150,8 @@ def _complete(
         try:
             turn = model.complete(**request)
         except BaseException:
-            # ponytail: a failed call may still have been billed; it is charged its estimate until the adapter reports usage on failure
+            # ponytail: a failed call may still have been billed; it is charged its estimate
+            # until the adapter reports usage on failure
             budget.add(worst, model.name)
             raise
         try:
@@ -255,7 +261,10 @@ class _Grid:
 
 
 def _resolve(cfg: runconfig.RunConfig, run_id: str | None) -> _Plan:
-    """Validate `cfg` and return what to run; a replay takes its grid from the recording; a handler URL is checked for reachability."""
+    """Validate `cfg` and return what to run.
+
+    A replay takes its grid from the recording; a handler URL is checked for reachability.
+    """
     prices: dict[str, money.Price] = {}
     errors: list = []
     if cfg.replay is not None:
@@ -353,10 +362,7 @@ def _replayed(g: _Grid, slot: Slot, eid: str) -> EpisodeResult:
             detail=f"capped is {result.capped} but the source row says {src['capped']}",
         )
     retried = eid in g.source_errors
-    if retried:
-        too_much = model.cost > cost
-    else:
-        too_much = model.cost != cost
+    too_much = model.cost > cost if retried else model.cost != cost
     if too_much:
         raise ReplayMismatch(
             eid,

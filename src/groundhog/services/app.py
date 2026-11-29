@@ -102,7 +102,10 @@ def _params_hash(body: ChargeIn) -> str:
 def _write(
     conn: psycopg.Connection, fault: dict | None, tool: str, args: dict, now_s: int, request_id: str
 ) -> tuple[Response, dict | int | None]:
-    """Apply the fault mode or the write. Return the response and the committed row, the pending id, or None when nothing was written."""
+    """Apply the fault mode or the write.
+
+    Return the response and the committed row, the pending id, or None when nothing was written.
+    """
     early = _early_fault(fault)
     if early is not None:
         return early, None
@@ -118,7 +121,7 @@ def _write(
 
 @app.post("/_runner/select")
 def select(body: Select, x_runner_token: Annotated[str | None, Header()] = None) -> Response:
-    global active_db
+    global active_db  # noqa: PLW0603  one active episode per process, by design
     expected = os.environ.get("GROUNDHOG_RUNNER_TOKEN", "")
     if not expected or not hmac.compare_digest((x_runner_token or "").encode(), expected.encode()):
         return _json(403, {"error": "forbidden"})

@@ -1,4 +1,7 @@
-"""Gemini `generate_content` adapter: `function_call` parts (`id`, `name`, `args`), `function_response` parts, `usage_metadata.prompt_token_count`/`candidates_token_count`/`thoughts_token_count`, `finish_reason`.
+"""Gemini `generate_content` adapter.
+
+Reads `function_call` parts (`id`, `name`, `args`), `function_response` parts,
+`usage_metadata.prompt_token_count`/`candidates_token_count`/`thoughts_token_count` and `finish_reason`.
 
 The model's parts are sent back whole because they carry `thought_signature`.
 """
@@ -130,7 +133,8 @@ def from_response(resp: dict) -> Turn:
     )
 
 
-# The SDK retries only when given retry options; without them a 429 reaches the harness, which re-runs the episode at once.
+# The SDK retries only when given retry options; without them a 429 reaches the harness,
+# which re-runs the episode at once.
 # Eight attempts wait about two minutes in all (1, 2, 4, ... 60 s), longer than a per-minute quota window.
 RETRY = types.HttpRetryOptions(
     attempts=8, initial_delay=1.0, max_delay=60.0, http_status_codes=[408, 429, 500, 502, 503, 504]
@@ -138,7 +142,10 @@ RETRY = types.HttpRetryOptions(
 
 
 class GeminiModel:
-    """A Gemini model through `generate_content`. The client is created on first use, with the SDK's default credentials."""
+    """A Gemini model through `generate_content`.
+
+    The client is created on first use, with the SDK's default credentials.
+    """
 
     vendor = "google"
 

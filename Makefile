@@ -1,6 +1,6 @@
 export GROUNDHOG_RUNNER_TOKEN := $(shell python3 -c 'import secrets;print(secrets.token_hex(16))')
 
-.PHONY: up test test-unit run demo
+.PHONY: up test test-unit run demo check format
 
 up:
 	docker compose up -d --wait db services
@@ -13,6 +13,12 @@ test-unit:
 
 run:
 	@echo "not implemented"; exit 1
+
+check:
+	uv run ruff format --check . && uv run ruff check . && uv run pyright
+
+format:
+	uv run ruff format . && uv run ruff check --fix .
 
 demo:
 	rm -rf build/demo

@@ -1,8 +1,8 @@
 """Postgres access: one database per episode, cloned from a schema template."""
 
 import os
-from typing import LiteralString, cast
 from pathlib import Path
+from typing import LiteralString, cast
 
 import psycopg
 from psycopg import sql

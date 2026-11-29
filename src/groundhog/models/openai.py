@@ -1,4 +1,8 @@
-"""OpenAI Responses API adapter: `function_call` items (`call_id`, `name`, `arguments`), `function_call_output`, `usage.input_tokens`/`output_tokens`, `incomplete_details.reason`."""
+"""OpenAI Responses API adapter.
+
+Reads `function_call` items (`call_id`, `name`, `arguments`), `function_call_output`,
+`usage.input_tokens`/`output_tokens` and `incomplete_details.reason`.
+"""
 
 import json
 from typing import Any, Literal

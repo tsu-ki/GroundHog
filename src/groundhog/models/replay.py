@@ -1,7 +1,7 @@
 """A model that answers from a recorded transcript."""
 
-import gzip
 import dataclasses
+import gzip
 import json
 import zlib
 from pathlib import Path

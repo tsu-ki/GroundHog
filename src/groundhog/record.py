@@ -5,7 +5,7 @@ import gzip
 import hashlib
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from groundhog.models.base import Turn
@@ -13,7 +13,7 @@ from groundhog.models.base import Turn
 
 def utc_now() -> str:
     """Return the current UTC time as ISO-8601 with microseconds and a trailing Z."""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def request_hash(request: dict) -> str:
@@ -60,9 +60,9 @@ class Recorder:
     def __init__(self, path: Path):
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._f = gzip.open(path, "wt", encoding="utf-8")
+        self._f = gzip.open(path, "wt", encoding="utf-8")  # noqa: SIM115  closed in close()
 
-    def __enter__(self) -> "Recorder":
+    def __enter__(self) -> Recorder:
         return self
 
     def __exit__(self, *exc) -> None:

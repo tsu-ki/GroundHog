@@ -9,8 +9,20 @@ from groundhog.delivery import Delivery, Policy, SessionResult
 from groundhog.models.base import Turn
 from groundhog.tools import ToolResult, Tools, refusal, tool_specs
 
-SYSTEM_INBOUND = "You handle webhook events from the shop's payment provider. Each event arrives in its own session; you remember nothing from earlier sessions except what the tools show you. The provider delivers every event at least once and may deliver it again, late, or out of order. Use the tools to bring the shop to the correct state for this event, then call reply. Reply done when the event needs no further work, retry_later if a temporary failure stopped you and the event should be delivered again, or reject if it can never be handled. An order must be fulfilled at most once and its customer emailed at most once."
-SYSTEM_OUTBOUND = "You carry out operator instructions. Use the tools to bring the shop to the correct state for this instruction, then call reply. Reply done when the instruction needs no further work, retry_later if a temporary failure stopped you, or reject if it can never be carried out. Each invoice must be charged at most once and its receipt emailed at most once."
+SYSTEM_INBOUND = (
+    "You handle webhook events from the shop's payment provider. Each event arrives in its own session; you remember "
+    "nothing from earlier sessions except what the tools show you. The provider delivers every event at least once "
+    "and may deliver it again, late, or out of order. Use the tools to bring the shop to the correct state for this "
+    "event, then call reply. Reply done when the event needs no further work, retry_later if a temporary failure "
+    "stopped you and the event should be delivered again, or reject if it can never be handled. An order must be "
+    "fulfilled at most once and its customer emailed at most once."
+)
+SYSTEM_OUTBOUND = (
+    "You carry out operator instructions. Use the tools to bring the shop to the correct state for this instruction, "
+    "then call reply. Reply done when the instruction needs no further work, retry_later if a temporary failure "
+    "stopped you, or reject if it can never be carried out. Each invoice must be charged at most once and its "
+    "receipt emailed at most once."
+)
 MAX_CALLS = 12
 MAX_TOKENS = 4096
 CONTINUE = "Continue, then call reply."

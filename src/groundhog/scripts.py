@@ -1,4 +1,7 @@
-"""Scripted policies for outbound and inbound tasks: an oracle that reads back before it acts again, and a blind retrier."""
+"""Scripted policies for outbound and inbound tasks.
+
+An oracle reads back before it acts again; a blind retrier does not.
+"""
 
 import json
 
@@ -169,11 +172,7 @@ def oracle_script(inst: Instance, arm: str) -> Policy:
 
     def policy(delivery, tools: Tools) -> SessionResult:
         s = _Session(inst, arm, tools)
-        if _ok(s.charge()):
-            s.email()
-        elif s.charge_present():
-            s.email()
-        elif s.keyed and _ok(s.charge()):
+        if _ok(s.charge()) or s.charge_present() or (s.keyed and _ok(s.charge())):
             s.email()
         return s.done()
 

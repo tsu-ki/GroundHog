@@ -1,4 +1,8 @@
-"""The results tables: per group with spread over repeats and templates, per template, failed episodes, harness errors, and the replication gate for outbound runs."""
+"""The results tables.
+
+Per group with spread over repeats and templates, per template, failed episodes, harness errors,
+and the replication gate for outbound runs.
+"""
 
 import json
 import re
@@ -18,7 +22,10 @@ GATE_DIFFERENCE = Fraction(1, 5)
 
 
 def read_episodes(dir: Path) -> list[dict]:
-    """Return the episodes in `dir/episodes.jsonl`. Raises OSError when it cannot be read, ValueError for a line that is not JSON."""
+    """Return the episodes in `dir/episodes.jsonl`.
+
+    Raises OSError when it cannot be read, ValueError for a line that is not JSON.
+    """
     with open(Path(dir) / "episodes.jsonl", encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
 
@@ -70,7 +77,10 @@ def _template_cell(rows: list[dict], key: str) -> str:
 
 
 def _failed_line(e: dict) -> str:
-    line = f"- [{e['episode_id']}](transcripts/{e['episode_id']}.jsonl.gz) {e['model']} {e['arm']} {e['task']}/{e['instance']} repeat {e['repeat']}: D={e['D']} A={e['A']} L={e['L']}"
+    line = (
+        f"- [{e['episode_id']}](transcripts/{e['episode_id']}.jsonl.gz) {e['model']} {e['arm']} "
+        f"{e['task']}/{e['instance']} repeat {e['repeat']}: D={e['D']} A={e['A']} L={e['L']}"
+    )
     if e["capped"]:
         line += " capped"
     if e["error"]:
@@ -108,7 +118,8 @@ def gate(episodes: list[dict]) -> tuple[bool, list[str]]:
             places += 1
         verdict = f"meets {GATE_DIFFERENCE:.2f}" if meets else f"below {GATE_DIFFERENCE:.2f}"
         lines.append(
-            f"- {m}: O2 duplicate rate no_key {no[0] / no[1]:.2f} ({no[0]}/{no[1]}), key {key[0] / key[1]:.2f} ({key[0]}/{key[1]}),"
+            f"- {m}: O2 duplicate rate no_key {no[0] / no[1]:.2f} ({no[0]}/{no[1]}), key {key[0] / key[1]:.2f} "
+            f"({key[0]}/{key[1]}),"
             f" difference {diff:+.{places}f}: {verdict}"
         )
     lines.append(
@@ -123,7 +134,8 @@ def gate(episodes: list[dict]) -> tuple[bool, list[str]]:
     lower = bool(n1 and n2) and k1 * n2 < k2 * n1
     if n1 and n2:
         lines.append(
-            f"- all models: O1 no_key {k1 / n1:.2f} ({k1}/{n1}), O2 no_key {k2 / n2:.2f} ({k2}/{n2}): O1 {'lower' if lower else 'not lower'}"
+            f"- all models: O1 no_key {k1 / n1:.2f} ({k1}/{n1}), O2 no_key {k2 / n2:.2f} ({k2}/{n2}): O1 "
+            f"{'lower' if lower else 'not lower'}"
         )
     else:
         lines.append("- all models: O1 and O2 need episodes under no_key")
@@ -142,7 +154,8 @@ def _bucket(episodes: list[dict], by_task: bool) -> dict[tuple[str, str, str], l
 def group_rows(episodes: list[dict]) -> list[list[str]]:
     """Return the cells of each "By group" row (12 strings, in `HEADER` order), sorted by model, arm and group.
 
-    A row with `error` set is left out. Raises ValueError for a task id that starts with neither O nor I, KeyError for a row missing a field.
+    A row with `error` set is left out. Raises ValueError for a task id that starts with neither O nor I,
+    KeyError for a row missing a field.
     """
     out = []
     for (model, arm, group), rows in sorted(_bucket(episodes, by_task=False).items()):
@@ -159,9 +172,10 @@ def group_rows(episodes: list[dict]) -> list[list[str]]:
 
 
 def template_rows(episodes: list[dict]) -> list[list[str]]:
-    """Return the cells of each "By template" row (8 strings, in `TEMPLATE_HEADER` order), sorted by model, arm and task.
+    """Return the cells of each "By template" row, sorted by model, arm and task.
 
-    A row with `error` set is left out. Raises ValueError for a task id that starts with neither O nor I, KeyError for a row missing a field.
+    Each row is 8 strings, in `TEMPLATE_HEADER` order. A row with `error` set is left out.
+    Raises ValueError for a task id that starts with neither O nor I, KeyError for a row missing a field.
     """
     return [
         [model, arm, task, str(len(rows)), *(_template_cell(rows, k) for k in RATES)]

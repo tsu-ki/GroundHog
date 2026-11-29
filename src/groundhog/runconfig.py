@@ -59,7 +59,7 @@ def check_out(out: Path) -> None:
         raise Refused(f"{out} exists and is not an empty directory")
 
 
-def load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task]]:
+def load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task]]:  # noqa: C901  a flat list of independent refusals
     """Return the source run's episode rows, its meta and the tasks by id, or raise Refused."""
     if cfg.models or cfg.script is not None or cfg.handler_url is not None or cfg.tasks or cfg.arms is not None:
         raise Refused(
@@ -118,7 +118,10 @@ def load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task]
 
 
 def _check_url(url: str) -> None:
-    """Raise Refused unless `url` is an http or https URL with a host and a valid port. The message never holds the URL."""
+    """Raise Refused unless `url` is an http or https URL with a host and a valid port.
+
+    The message never holds the URL.
+    """
     try:
         parts = urlsplit(url)
         port = parts.port
@@ -140,7 +143,7 @@ def _check_url(url: str) -> None:
     raise Refused(f"handler URL is not valid: {reason}")
 
 
-def validate(cfg: RunConfig) -> tuple[list[tasks.Task], dict[str, money.Price], str]:
+def validate(cfg: RunConfig) -> tuple[list[tasks.Task], dict[str, money.Price], str]:  # noqa: C901  a flat list of independent refusals
     """Return the selected tasks, the prices of a model run and the price file's date, or raise Refused.
 
     PricesStale propagates for a model run on a stale price file.

@@ -210,7 +210,7 @@ def _results_table(cid: str, caption: str, header: str, rows: list[list[str]], k
     body = []
     for r in rows:
         cells = []
-        for i, (h, v) in enumerate(zip(cols, r)):
+        for i, (h, v) in enumerate(zip(cols, r, strict=True)):
             if h in table.RATES and " " in v:
                 rate, rest = v.split(" ", 1)
                 inner = f'{_t(rate)} <span class="range">{_t(rest)}</span>'

@@ -22,6 +22,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "pyright[nodejs]==1.1.414",
     "pytest>=9.2.0",
     "ruff==0.17.6",
 ]
@@ -42,3 +43,17 @@ target-version = "py314"
 extend-exclude = ["*.md"]  # code blocks in the plan documents stay as written
 force-exclude = true
 src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "PT", "C90", "PLE", "PLW", "DTZ"]
+ignore = [
+    "RUF001",  # the en dash in table cells and gate lines is part of their exact text
+    "PT011",   # a refusal's contract is its exception type; the message text is not pinned
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.per-file-ignores]
+"src/groundhog/report.py" = ["E501"]  # CSS rules carry their reason on the same line; the HTML text and docstrings beside them stay unwrapped
+"tests/*" = ["C901"]
