@@ -33,6 +33,13 @@ services:
         required: false
     environment:
       GROUNDHOG_SERVICES_URL: http://services:8790
+      GROUNDHOG_DB_URL: postgresql://groundhog:groundhog@db:5432
       GROUNDHOG_RUNNER_TOKEN: ${GROUNDHOG_RUNNER_TOKEN}
+      GROUNDHOG_GIT_COMMIT: ${GROUNDHOG_GIT_COMMIT:-}
+    volumes:
+      - ./tasks:/app/tasks:ro
+      - ./prices.toml:/app/prices.toml:ro
+      - ./results:/app/results
+      - ./build:/app/build
     depends_on:
       - services
