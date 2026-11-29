@@ -3,48 +3,31 @@
 import dataclasses
 import json
 import logging
-import math
 import os
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from hashlib import sha256
 from pathlib import Path
 from typing import NamedTuple
-from urllib.parse import urlsplit
 
 import httpx
 
-from groundhog import db, handlers, money, record, scripts, tasks
+from groundhog import db, handlers, money, record, runconfig, tasks
 from groundhog.delivery import Delivery, SessionResult
 from groundhog.episode import EXTERNAL, Env, EpisodeResult, run_episode
 from groundhog.loop import llm_policy
 from groundhog.money import EpisodeCapped, RunStopped
-from groundhog.models.anthropic import AnthropicModel
 from groundhog.models.base import Model, Turn
-from groundhog.models.gemini import GeminiModel
-from groundhog.models.openai import OpenAIModel
 from groundhog.models.replay import ReplayMismatch, ReplayModel
-from groundhog.models.xai import XaiModel
-from groundhog.record import Recorder, read_meta, redact
+from groundhog.record import Recorder, redact
 from groundhog.tools import Tools
 from groundhog.table import read_episodes, render
 
 SPEND_PATH = Path("results/spend.jsonl")
-PRICES_PATH = Path("prices.toml")
-TASKS_DIR = Path("tasks")
-ADAPTERS: dict[str, Callable[[str], Model]] = {
-    "anthropic": AnthropicModel,
-    "openai": OpenAIModel,
-    "google": GeminiModel,
-    "xai": XaiModel,
-}
-SCRIPTS = {"oracle": (scripts.oracle_script, "oracle_script"), "blind": (scripts.blind_script, "blind_script")}
 
 MAX_ATTEMPTS = 3
 MAX_FAILED_IN_A_ROW = 3
-_ROW_KEYS = ("episode_id", "model", "arm", "task", "instance", "repeat", "capped", "error", "cost")
 
 log = logging.getLogger(__name__)
 
@@ -60,11 +43,7 @@ class Slot(NamedTuple):
     src: dict | None = None
 
 
-def _episode_id(run_id: str, name: str, arm: str, task_id: str, n: int, repeat: int) -> str:
-    return sha256(f"{run_id}/{name}/{arm}/{task_id}/{n}/{repeat}".encode()).hexdigest()[:12]
-
-
-def _slots(cfg: RunConfig, selected: list[tasks.Task], names: list[str]) -> list[Slot]:
+def _slots(cfg: runconfig.RunConfig, selected: list[tasks.Task], names: list[str]) -> list[Slot]:
     """Return the grid in run order: repeat, model, task, instance, arm."""
     return [
         Slot(name, task, n, arm, repeat)
@@ -82,30 +61,12 @@ def _slots(cfg: RunConfig, selected: list[tasks.Task], names: list[str]) -> list
     ]
 
 
-class Refused(Exception):
-    """The run will not start."""
-
-
 class RunAborted(Exception):
     """MAX_FAILED_IN_A_ROW episodes in a row failed every attempt. `last_error` is the last error text."""
 
     def __init__(self, last_error: str):
         super().__init__(f"{MAX_FAILED_IN_A_ROW} episodes in a row failed every attempt; last error: {last_error}")
         self.last_error = last_error
-
-
-@dataclass
-class RunConfig:
-    out: Path
-    tasks: list[str]
-    arms: list[str] | None
-    repeats: int
-    models: list[str] = field(default_factory=list)
-    script: str | None = None
-    handler_url: str | None = None
-    replay: Path | None = None
-    model_factory: Callable[[str], Model] | None = None
-    services: httpx.Client | None = None
 
 
 def services_url() -> str:
@@ -123,7 +84,7 @@ def new_run_id() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
 
 
-def command_line(cfg: RunConfig) -> str:
+def command_line(cfg: runconfig.RunConfig) -> str:
     """Return the `groundhog run` command that reproduces `cfg`.
 
     A handler URL is recorded as scheme, host and port, so the command names the handler but may not reproduce the run.
@@ -165,146 +126,6 @@ def exit_code(episodes: list[dict]) -> int:
     return int(
         any(e["D"] == 1 or e["A"] == 1 or e["L"] == 1 or (e.get("model") == EXTERNAL and e["S"] != 1) for e in episodes)
     )
-
-
-def _check_out(out: Path) -> None:
-    if out.exists() and not (out.is_dir() and not any(out.iterdir())):
-        raise Refused(f"{out} exists and is not an empty directory")
-
-
-def _load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task]]:
-    """Return the source run's episode rows, its meta and the tasks by id, or raise Refused."""
-    if cfg.models or cfg.script is not None or cfg.handler_url is not None or cfg.tasks or cfg.arms is not None:
-        raise Refused(
-            "a replay takes its models, tasks and arms from the recording; give none of them, a script or a handler URL"
-        )
-    assert cfg.replay is not None
-    _check_out(cfg.out)
-    src = cfg.replay
-    for name in ("meta.json", "episodes.jsonl"):
-        if not (src / name).exists():
-            raise Refused(f"{src} has no {name}")
-    if not os.environ.get("GROUNDHOG_RUNNER_TOKEN"):
-        raise Refused("GROUNDHOG_RUNNER_TOKEN is not set")
-    try:
-        meta = read_meta(src / "meta.json")
-    except (OSError, ValueError) as e:
-        raise Refused(str(e) if isinstance(e, ValueError) else f"cannot read {src / 'meta.json'}: {e!r}") from e
-    if meta.get("models") == [EXTERNAL]:
-        raise Refused(f"{src} records an external handler run; it has no transcripts and cannot be replayed")
-    if not (src / "transcripts").exists():
-        raise Refused(f"{src} has no transcripts")
-    absent = [k for k in ("run_id", "models", "repeats", "prices_checked") if k not in meta]
-    if absent:
-        raise Refused(f"{src / 'meta.json'} has no {absent[0]}")
-    if not isinstance(meta["models"], list) or not all(isinstance(m, str) for m in meta["models"]):
-        raise Refused(f"{src / 'meta.json'}: models is not a list of strings")
-    try:
-        rows = read_episodes(src)
-    except (OSError, ValueError) as e:
-        raise Refused(f"cannot read {src / 'episodes.jsonl'}: {e!r}") from e
-    try:
-        known = {t.id: t for t in tasks.load_all(TASKS_DIR)}
-        for i, r in enumerate(rows, 1):
-            where = f"{src / 'episodes.jsonl'} row {i}"
-            if not isinstance(r, dict):
-                raise Refused(f"{where} is not a JSON object")
-            absent = [k for k in _ROW_KEYS if k not in r]
-            if absent:
-                raise Refused(f"{where} has no {absent[0]}")
-            cost = r["cost"]
-            if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0:
-                raise Refused(f"{where}: cost {cost!r} is not a finite non-negative number")
-            eid = _episode_id(meta["run_id"], r["model"], r["arm"], r["task"], r["instance"], r["repeat"])
-            if eid != r["episode_id"]:
-                raise Refused(f"{where}: episode id {r['episode_id']} does not come from run id {meta['run_id']}")
-            if r["task"] not in known:
-                raise Refused(f"{where}: no task {r['task']!r} in {TASKS_DIR}")
-            if r["arm"] not in known[r["task"]].arms:
-                raise Refused(f"{where}: task {r['task']} has no arm {r['arm']!r}")
-            transcript = src / "transcripts" / f"{eid}.jsonl.gz"
-            if not r["error"] and not transcript.exists():
-                raise Refused(f"{transcript} is missing ({where})")
-    except (OSError, ValueError, TypeError) as e:
-        raise Refused(f"cannot read {src}: {e!r}") from e
-    return rows, meta, known
-
-
-def _check_url(url: str) -> None:
-    """Raise Refused unless `url` is an http or https URL with a host and a valid port. The message never holds the URL."""
-    try:
-        parts = urlsplit(url)
-        port = parts.port
-        if any(c.isspace() or not c.isprintable() for c in url):
-            reason = "it contains whitespace or a control character"
-        elif parts.scheme not in ("http", "https"):
-            reason = "the scheme must be http or https"
-        elif not parts.hostname:
-            reason = "there is no host"
-        elif port == 0:
-            reason = "the port is 0"
-        else:
-            httpx.URL(url)
-            return
-    except ValueError:
-        reason = "it cannot be parsed"
-    except httpx.InvalidURL:
-        reason = "httpx rejects it"
-    raise Refused(f"handler URL is not valid: {reason}")
-
-
-def _validate(cfg: RunConfig) -> tuple[list[tasks.Task], dict[str, money.Price], str]:
-    """Return the selected tasks, the prices of a model run and the price file's date, or raise Refused.
-
-    PricesStale propagates for a model run on a stale price file.
-    """
-    _check_out(cfg.out)
-    if bool(cfg.models) + (cfg.script is not None) + (cfg.handler_url is not None) != 1:
-        raise Refused("give exactly one of models, a script or a handler URL")
-    if cfg.script is not None and cfg.model_factory is not None:
-        raise Refused("model_factory applies to a model run only")
-    if cfg.handler_url is not None:
-        _check_url(cfg.handler_url)
-        if cfg.arms is not None:
-            raise Refused("arms do not apply to a handler URL; the arm is external")
-    if type(cfg.repeats) is not int or cfg.repeats < 1:
-        raise Refused(f"repeats must be an int of at least 1, got {cfg.repeats!r}")
-    if cfg.script is not None and cfg.script not in SCRIPTS:
-        raise Refused(f"unknown script {cfg.script!r}; use one of {sorted(SCRIPTS)}")
-    if not cfg.tasks:
-        raise Refused("no tasks selected")
-    if cfg.arms is not None and not cfg.arms:
-        raise Refused("no arms selected")
-    for what, values in (("tasks", cfg.tasks), ("models", cfg.models), ("arms", cfg.arms or [])):
-        if len(set(values)) != len(values):
-            raise Refused(f"duplicate in {what}: each would repeat an episode id")
-    if not os.environ.get("GROUNDHOG_RUNNER_TOKEN"):
-        raise Refused("GROUNDHOG_RUNNER_TOKEN is not set")
-    known = {t.id: t for t in tasks.load_all(TASKS_DIR)}
-    for tid in cfg.tasks:
-        if tid not in known:
-            raise Refused(f"no task {tid!r} in {TASKS_DIR}")
-    selected = [known[tid] for tid in cfg.tasks]
-    if cfg.handler_url is not None:
-        for t in selected:
-            if t.kind != "inbound":
-                raise Refused(f"task {t.id} is outbound; a handler URL runs inbound tasks only")
-    for arm in cfg.arms or []:
-        if not any(arm in t.arms for t in selected):
-            raise Refused(f"none of the selected tasks has arm {arm!r}")
-    prices: dict[str, money.Price] = {}
-    try:
-        if cfg.models:
-            prices = money.load_prices(str(PRICES_PATH), live=cfg.model_factory is None)
-        checked = money.prices_checked(str(PRICES_PATH)).isoformat()
-    except (ValueError, OSError) as e:
-        raise Refused(f"cannot read {PRICES_PATH}: {e}") from e
-    for m in cfg.models:
-        if m not in prices:
-            raise Refused(f"model {m!r} is not in {PRICES_PATH}")
-        if cfg.model_factory is None and prices[m].vendor not in ADAPTERS:
-            raise Refused(f"no adapter for vendor {prices[m].vendor!r} (model {m})")
-    return selected, prices, checked
 
 
 def _complete(
@@ -405,7 +226,222 @@ def _write_table(out: Path, meta: dict) -> None:
     (out / "table.md").write_text(render(read_episodes(out), meta["errors"]), encoding="utf-8")
 
 
-def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
+class _Plan(NamedTuple):
+    """The resolved run: its id, the model names, the price table and the slots in run order."""
+
+    run_id: str
+    names: list[str]
+    repeats: int
+    checked: str
+    slots: list[Slot]
+    prices: dict[str, money.Price]
+    errors: list
+
+
+@dataclass
+class _Grid:
+    """What every episode of one run shares."""
+
+    cfg: runconfig.RunConfig
+    out: Path
+    env: Env
+    prices: dict[str, money.Price]
+    built: dict[str, Model]
+    budget: money.Budget | None
+    make_policy: Callable | None
+    source_errors: set[str]
+    meta: dict
+    meta_path: Path
+
+
+def _resolve(cfg: runconfig.RunConfig, run_id: str | None) -> _Plan:
+    """Validate `cfg` and return what to run; a replay takes its grid from the recording; a handler URL is checked for reachability."""
+    prices: dict[str, money.Price] = {}
+    errors: list = []
+    if cfg.replay is not None:
+        rows, source, known = runconfig.load_replay(cfg)
+        errors = list(source.get("errors", []))
+        run_id, names, repeats, checked = (
+            source["run_id"],
+            list(source["models"]),
+            source["repeats"],
+            source["prices_checked"],
+        )
+        slots = [Slot(r["model"], known[r["task"]], r["instance"], r["arm"], r["repeat"], r) for r in rows]
+    else:
+        selected, prices, checked = runconfig.validate(cfg)
+        run_id = run_id or new_run_id()
+        names, repeats = list(cfg.models), cfg.repeats
+        if cfg.script is not None:
+            names = [runconfig.SCRIPTS[cfg.script][1]]
+        if cfg.handler_url is not None:
+            names = [EXTERNAL]
+            handlers.preflight(cfg.handler_url)
+        slots = _slots(cfg, selected, names)
+    assert run_id is not None
+    return _Plan(run_id, names, repeats, checked, slots, prices, errors)
+
+
+def _open(cfg: runconfig.RunConfig, plan: _Plan) -> _Grid:
+    """Build the models, the budget and the results directory with its first files."""
+    out = cfg.out
+    budget = (
+        money.Budget(SPEND_PATH, plan.run_id, project=money.PROJECT_CAP, run=money.RUN_CAP, episode=money.EPISODE_CAP)
+        if cfg.models
+        else None
+    )
+    built: dict[str, Model] = {}
+    for m in cfg.models:
+        built[m] = cfg.model_factory(m) if cfg.model_factory else runconfig.ADAPTERS[plan.prices[m].vendor](m)
+    make_policy = runconfig.SCRIPTS[cfg.script][0] if cfg.script is not None else None
+    db.rebuild_template()
+    out.mkdir(parents=True, exist_ok=True)
+    meta = {
+        "run_id": plan.run_id,
+        "command": command_line(cfg),
+        "started_at": record.utc_now(),
+        "git_commit": git_commit(),
+        "models": plan.names,
+        "repeats": plan.repeats,
+        "seed": 0,
+        "prices_checked": plan.checked,
+        "errors": list(plan.errors),
+    }
+    if cfg.handler_url is not None:
+        meta["handler"] = handlers.recorded_url(cfg.handler_url)
+    meta_path = out / "meta.json"
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+    (out / "episodes.jsonl").touch()
+    (out / "ledgers").mkdir()
+    env = Env(cfg.services if cfg.services is not None else default_services(), os.environ["GROUNDHOG_RUNNER_TOKEN"])
+
+    source_errors = {e["episode_id"] for e in meta["errors"]}
+    return _Grid(cfg, out, env, plan.prices, built, budget, make_policy, source_errors, meta, meta_path)
+
+
+def _replayed(g: _Grid, slot: Slot, eid: str) -> EpisodeResult:
+    """Play one episode from its recording; raise ReplayMismatch when it differs from the source row."""
+    src = slot.src
+    assert src is not None
+    assert g.cfg.replay is not None
+    inst = tasks.instantiate(slot.task, slot.n, eid)
+    model = ReplayModel(g.cfg.replay / "transcripts", eid, slot.name)
+
+    def replayed(request: dict) -> Turn:
+        try:
+            return model.complete(**request)
+        except ReplayMismatch as e:
+            if e.missing and src["capped"]:
+                raise EpisodeCapped(str(e)) from e
+            raise
+
+    result = run_episode(
+        inst,
+        slot.arm,
+        llm_policy(replayed, slot.task.kind, slot.arm),
+        g.env,
+        model=slot.name,
+        repeat=slot.repeat,
+    )
+    cost = src["cost"]
+    if result.capped != src["capped"]:
+        raise ReplayMismatch(
+            eid,
+            -1,
+            -1,
+            missing=False,
+            detail=f"capped is {result.capped} but the source row says {src['capped']}",
+        )
+    retried = eid in g.source_errors
+    if retried:
+        too_much = model.cost > cost
+    else:
+        too_much = model.cost != cost
+    if too_much:
+        raise ReplayMismatch(
+            eid,
+            -1,
+            -1,
+            missing=False,
+            detail=f"the replay served lines costing {model.cost} but the source row says {cost}",
+        )
+    return dataclasses.replace(result, cost=cost)
+
+
+def _play(g: _Grid, slot: Slot, eid: str) -> EpisodeResult:
+    """Play one episode: from the recording, a model, an external handler or a script."""
+    if slot.src is not None:
+        return _replayed(g, slot, eid)
+    inst = tasks.instantiate(slot.task, slot.n, eid)
+    name, arm = slot.name, slot.arm
+    if g.budget is not None:
+        with Recorder(g.out / "transcripts" / f"{eid}.jsonl.gz") as recorder:
+            complete = _complete(g.built[name], g.prices[name], g.budget, recorder, eid)
+            result = run_episode(
+                inst, arm, llm_policy(complete, slot.task.kind, arm), g.env, model=name, repeat=slot.repeat
+            )
+        return dataclasses.replace(result, cost=g.budget.episode_spent)
+    if g.cfg.handler_url is not None:
+        handlers.preflight(g.cfg.handler_url)
+        return run_episode(
+            inst,
+            arm,
+            _no_policy,
+            g.env,
+            model=name,
+            repeat=slot.repeat,
+            handler=handlers.http_handler(g.cfg.handler_url),
+        )
+    assert g.make_policy is not None
+    return run_episode(inst, arm, g.make_policy(inst, arm), g.env, model=name, repeat=slot.repeat)
+
+
+def _row(g: _Grid, slot: Slot, eid: str) -> tuple[dict, dict, str]:
+    """Return the episode's `episodes.jsonl` row, its ledger and its last error text ("" when it ran).
+
+    A source row with an error is returned as it is, with an empty ledger.
+    """
+    src = slot.src
+    if src is not None and src["error"]:
+        return src, {}, ""
+    error = ""
+    if src is not None:
+        result = _play(g, slot, eid)
+    else:
+        if g.budget is not None:
+            g.budget.start_episode(eid)
+        result, error = _attempts(
+            eid,
+            lambda: _play(g, slot, eid),
+            g.meta,
+            g.meta_path,
+            1 if g.cfg.handler_url is not None else MAX_ATTEMPTS,
+        )
+    if result is None:
+        result = EpisodeResult(
+            eid,
+            slot.name,
+            slot.arm,
+            slot.task.id,
+            slot.n,
+            slot.repeat,
+            S=0,
+            D=0,
+            A=0,
+            L=0,
+            cost=g.budget.episode_spent if g.budget else 0.0,
+            capped=False,
+            truncated=0,
+            no_reply=0,
+            sessions=0,
+            failed=[],
+            ledger={},
+            error=error,
+        )
+    return {k: v for k, v in dataclasses.asdict(result).items() if k != "ledger"}, result.ledger, error
+
+
+def run(cfg: runconfig.RunConfig, *, run_id: str | None = None) -> Path:
     """Run the episode grid, or replay a recorded run, and return the results directory.
 
     Raises Refused when the run will not start, PricesStale for a model run on a stale price file,
@@ -424,171 +460,28 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
     when the capped flag differs from the source row, or when the cost of the lines served differs from the
     source row (or exceeds it, for an episode that had an error), and any other exception at once.
     """
-    replaying = cfg.replay is not None
-    slots: list[Slot] = []
-    prices: dict[str, money.Price] = {}
-    source: dict = {}
-    if replaying:
-        rows, source, known = _load_replay(cfg)
-        run_id, names, repeats, checked = (
-            source["run_id"],
-            list(source["models"]),
-            source["repeats"],
-            source["prices_checked"],
-        )
-        slots = [Slot(r["model"], known[r["task"]], r["instance"], r["arm"], r["repeat"], r) for r in rows]
-    else:
-        selected, prices, checked = _validate(cfg)
-        run_id = run_id or new_run_id()
-        names, repeats = list(cfg.models), cfg.repeats
-        if cfg.script is not None:
-            names = [SCRIPTS[cfg.script][1]]
-        if cfg.handler_url is not None:
-            names = [EXTERNAL]
-            handlers.preflight(cfg.handler_url)
-        slots = _slots(cfg, selected, names)
-    assert run_id is not None
-    out = cfg.out
-    budget = (
-        money.Budget(SPEND_PATH, run_id, project=money.PROJECT_CAP, run=money.RUN_CAP, episode=money.EPISODE_CAP)
-        if cfg.models
-        else None
-    )
-    built: dict[str, Model] = {}
-    for m in cfg.models:
-        built[m] = cfg.model_factory(m) if cfg.model_factory else ADAPTERS[prices[m].vendor](m)
-    make_policy = SCRIPTS[cfg.script][0] if cfg.script is not None else None
-    db.rebuild_template()
-    out.mkdir(parents=True, exist_ok=True)
-    meta = {
-        "run_id": run_id,
-        "command": command_line(cfg),
-        "started_at": record.utc_now(),
-        "git_commit": git_commit(),
-        "models": names,
-        "repeats": repeats,
-        "seed": 0,
-        "prices_checked": checked,
-        "errors": list(source.get("errors", [])) if replaying else [],
-    }
-    if cfg.handler_url is not None:
-        meta["handler"] = handlers.recorded_url(cfg.handler_url)
-    meta_path = out / "meta.json"
-    meta_path.write_text(json.dumps(meta, indent=2) + "\n")
-    episodes_path = out / "episodes.jsonl"
-    episodes_path.touch()
-    (out / "ledgers").mkdir()
-    env = Env(cfg.services if cfg.services is not None else default_services(), os.environ["GROUNDHOG_RUNNER_TOKEN"])
-
-    source_errors = {e["episode_id"] for e in meta["errors"]} if replaying else set()
-
-    def play(name: str, task: tasks.Task, n: int, arm: str, repeat: int, eid: str, src: dict | None) -> EpisodeResult:
-        inst = tasks.instantiate(task, n, eid)
-        if src is not None:
-            assert cfg.replay is not None
-            model = ReplayModel(cfg.replay / "transcripts", eid, name)
-
-            def replayed(request: dict) -> Turn:
-                try:
-                    return model.complete(**request)
-                except ReplayMismatch as e:
-                    if e.missing and src["capped"]:
-                        raise EpisodeCapped(str(e)) from e
-                    raise
-
-            result = run_episode(inst, arm, llm_policy(replayed, task.kind, arm), env, model=name, repeat=repeat)
-            cost = src["cost"]
-            if result.capped != src["capped"]:
-                raise ReplayMismatch(
-                    eid,
-                    -1,
-                    -1,
-                    missing=False,
-                    detail=f"capped is {result.capped} but the source row says {src['capped']}",
-                )
-            retried = eid in source_errors
-            if retried:
-                too_much = model.cost > cost
-            else:
-                too_much = model.cost != cost
-            if too_much:
-                raise ReplayMismatch(
-                    eid,
-                    -1,
-                    -1,
-                    missing=False,
-                    detail=f"the replay served lines costing {model.cost} but the source row says {cost}",
-                )
-            return dataclasses.replace(result, cost=cost)
-        if budget is not None:
-            with Recorder(out / "transcripts" / f"{eid}.jsonl.gz") as recorder:
-                complete = _complete(built[name], prices[name], budget, recorder, eid)
-                result = run_episode(inst, arm, llm_policy(complete, task.kind, arm), env, model=name, repeat=repeat)
-            return dataclasses.replace(result, cost=budget.episode_spent)
-        if cfg.handler_url is not None:
-            handlers.preflight(cfg.handler_url)
-            return run_episode(
-                inst, arm, _no_policy, env, model=name, repeat=repeat, handler=handlers.http_handler(cfg.handler_url)
-            )
-        assert make_policy is not None
-        return run_episode(inst, arm, make_policy(inst, arm), env, model=name, repeat=repeat)
-
+    plan = _resolve(cfg, run_id)
+    g = _open(cfg, plan)
+    episodes_path = g.out / "episodes.jsonl"
     failed_in_a_row = 0
     try:
-        for name, task, n, arm, repeat, src in slots:
-            eid = _episode_id(run_id, name, arm, task.id, n, repeat)
-            error = ""
-            if src is not None and src["error"]:
-                row, ledger = src, {}
-            else:
-                if src is not None:
-                    result = play(name, task, n, arm, repeat, eid, src)
-                else:
-                    if budget is not None:
-                        budget.start_episode(eid)
-                    result, error = _attempts(
-                        eid,
-                        lambda: play(name, task, n, arm, repeat, eid, src),
-                        meta,
-                        meta_path,
-                        1 if cfg.handler_url is not None else MAX_ATTEMPTS,
-                    )
-                if result is None:
-                    result = EpisodeResult(
-                        eid,
-                        name,
-                        arm,
-                        task.id,
-                        n,
-                        repeat,
-                        S=0,
-                        D=0,
-                        A=0,
-                        L=0,
-                        cost=budget.episode_spent if budget else 0.0,
-                        capped=False,
-                        truncated=0,
-                        no_reply=0,
-                        sessions=0,
-                        failed=[],
-                        ledger={},
-                        error=error,
-                    )
-                row, ledger = {k: v for k, v in dataclasses.asdict(result).items() if k != "ledger"}, result.ledger
-            (out / "ledgers" / f"{eid}.json").write_text(json.dumps(ledger, indent=2, sort_keys=True))
+        for slot in plan.slots:
+            eid = runconfig.episode_id(plan.run_id, slot.name, slot.arm, slot.task.id, slot.n, slot.repeat)
+            row, ledger, error = _row(g, slot, eid)
+            (g.out / "ledgers" / f"{eid}.json").write_text(json.dumps(ledger, indent=2, sort_keys=True))
             _append(episodes_path, row)
             failed_in_a_row = failed_in_a_row + 1 if error else 0
             if failed_in_a_row == MAX_FAILED_IN_A_ROW:
-                _write_table(out, meta)
+                _write_table(g.out, g.meta)
                 if cfg.handler_url is not None:
-                    _write_summary(out, run_id, meta["handler"])
+                    _write_summary(g.out, plan.run_id, g.meta["handler"])
                 raise RunAborted(error)
     except RunStopped as e:
-        meta["stopped"] = e.cap
-        meta_path.write_text(json.dumps(meta, indent=2) + "\n")
-        _write_table(out, meta)
+        g.meta["stopped"] = e.cap
+        g.meta_path.write_text(json.dumps(g.meta, indent=2) + "\n")
+        _write_table(g.out, g.meta)
         raise
-    _write_table(out, meta)
+    _write_table(g.out, g.meta)
     if cfg.handler_url is not None:
-        _write_summary(out, run_id, meta["handler"])
-    return out
+        _write_summary(g.out, plan.run_id, g.meta["handler"])
+    return g.out
