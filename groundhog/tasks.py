@@ -117,7 +117,7 @@ def _require(table: dict, keys: tuple[str, ...], where: str) -> None:
 
 
 def load_task(path: str | Path) -> Task:
-    """Parse one task file. Raises ValueError, naming the file and key, for any invalid content."""
+    """Parse one task file. Raises ValueError for invalid content; the message names the file or the task id."""
     path = Path(path)
     with path.open("rb") as f:
         raw = tomllib.load(f)
@@ -182,17 +182,16 @@ def instantiate(task: Task, n: int, episode_id: str) -> Instance:
     if n not in (0, 1):
         raise ValueError(f"instance number must be 0 or 1, got {n!r}")
     rng = random.Random(f"{task.id}/{n}")
-    eid = episode_id
     params = {
-        "customer_id": f"cus_{eid}",
+        "customer_id": f"cus_{episode_id}",
         "customer_email": f"customer{n}@example.test",
-        "order_id": f"ord_{eid}",
-        "payment_id": f"pay_{eid}",
-        "invoice_id": f"inv_{eid}",
+        "order_id": f"ord_{episode_id}",
+        "payment_id": f"pay_{episode_id}",
+        "invoice_id": f"inv_{episode_id}",
         "amount_cents": rng.randrange(10, 201) * 100,
         "items": copy.deepcopy(rng.choice(ITEM_SETS)),
     }
-    return Instance(task, n, eid, params)
+    return Instance(task, n, episode_id, params)
 
 
 def seed(conn: Connection, inst: Instance) -> None:

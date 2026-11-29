@@ -55,7 +55,12 @@ def create_episode_db(episode_id: str) -> str:
 
 
 def drop_episode_db(name: str) -> None:
-    """Drop database `name`, closing any sessions still attached to it."""
+    """Drop episode database `name`, closing any sessions still attached to it.
+
+    Raises ValueError for a name without the `ep_` prefix.
+    """
+    if not name.startswith("ep_"):
+        raise ValueError(f"not an episode database (no ep_ prefix): {name!r}")
     with connect("postgres") as admin:
         _drop(admin, name)
 

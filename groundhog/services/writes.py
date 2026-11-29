@@ -10,7 +10,7 @@ def create_charge(conn: psycopg.Connection, args: dict, now_s: int, request_id: 
     """Insert a charge and its ledger effect on the caller's transaction; return the charge row.
 
     `args` takes `customer_id`, `invoice_id`, `amount_cents` and optionally `idempotency_key`.
-    The charge id is `ch_<invoice_id>_<n>`, where n counts the invoice's charges.
+    The charge id is `ch_<invoice_id>_<n>`, where n is the charge's position among the invoice's charges, from 1.
     """
     invoice_id = args["invoice_id"]
     n = conn.execute("select count(*) from charges where invoice_id = %s", [invoice_id]).fetchone()[0] + 1  # pyright: ignore[reportOptionalSubscript]

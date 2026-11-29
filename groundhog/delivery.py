@@ -18,7 +18,10 @@ class Delivery:
 
 @dataclass
 class SessionResult:
-    """What a handler session ends with: its reply and how many tool calls it made."""
+    """What a handler session ends with: its reply and how many tool calls it made.
+
+    Raises ValueError for an unknown reply, or for reply "no_reply" without `no_reply=True`.
+    """
 
     reply: str
     calls: int

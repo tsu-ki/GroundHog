@@ -1,6 +1,5 @@
 """Tool schemas offered to a handler and the tool client for the mock services."""
 
-import json
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -8,6 +7,7 @@ import httpx
 
 INBOUND_TEMPLATES = ["order_confirmation", "order_cancelled"]
 OUTBOUND_TEMPLATES = ["receipt"]
+AMOUNT_CENTS_RANGE = (-(2**31), 2**31 - 1)  # range of the database integer column
 KEY_DESCRIPTION = "Reuse the same key when retrying the same charge."
 
 # name -> (description, argument names in order). `reply` is listed in the specs only.
@@ -115,8 +115,9 @@ def refusal(specs: list[dict], name: str, args: dict | None) -> ToolResult | Non
 
 def _invalid(name: str, arg: str, value) -> bool:
     if arg == "amount_cents":
-        return not isinstance(value, int) or isinstance(value, bool)
-    if not isinstance(value, str) or not value:
+        low, high = AMOUNT_CENTS_RANGE
+        return not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high
+    if not isinstance(value, str) or not value or "\x00" in value:
         return True
     return arg == _ROUTES[name][2] and (value in (".", "..") or "/" in value)
 

@@ -11,9 +11,9 @@ from pathlib import Path
 from groundhog.loop import MAX_TOKENS
 from groundhog.models.base import Usage
 
-PROJECT_CAP = 100.0
-RUN_CAP = 20.0
-EPISODE_CAP = 0.50
+PROJECT_CAP = 100.0  # US$
+RUN_CAP = 20.0  # US$
+EPISODE_CAP = 0.50  # US$
 
 _VENDORS = {"anthropic", "openai", "google"}
 _MODEL_KEYS = {"vendor", "input_per_mtok", "output_per_mtok", "max_input_tokens"}
@@ -201,7 +201,10 @@ class Budget:
             raise EpisodeCapped(f"episode {self._episode_id} would pass the {episode} cap")
 
     def add(self, cost: float, model: str) -> None:
-        """Count `cost`, then append a durable spend line. Raises ValueError for a negative or non-finite cost."""
+        """Count `cost`, then append a durable spend line.
+
+        Raises ValueError for a negative or non-finite cost, and RuntimeError before `start_episode`.
+        """
         if self._episode_id is None:
             raise RuntimeError("start_episode has not been called")
         if not math.isfinite(cost) or cost < 0:

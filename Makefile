@@ -9,7 +9,7 @@ test:
 	docker compose up -d --wait db && uv run pytest -q
 
 run:
-	@echo "filled in by a later task"; exit 1
+	@echo "not implemented"; exit 1
 
 demo:
-	@echo "filled in by a later task"; exit 1
+	@echo "not implemented"; exit 1

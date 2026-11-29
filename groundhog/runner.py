@@ -93,7 +93,7 @@ def _validate(cfg: RunConfig) -> tuple[list[tasks.Task], dict[str, money.Price],
     if cfg.script is not None and cfg.model_factory is not None:
         raise Refused("model_factory applies to a model run only")
     if cfg.handler_url is not None or cfg.replay is not None:
-        raise Refused("--handler-url and --replay arrive in a later task")
+        raise Refused("--handler-url and --replay are not implemented")
     if type(cfg.repeats) is not int or cfg.repeats < 1:
         raise Refused(f"repeats must be an int of at least 1, got {cfg.repeats!r}")
     if cfg.script is not None and cfg.script not in SCRIPTS:
@@ -177,10 +177,10 @@ def _append(path: Path, row: dict) -> None:
 def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
     """Run the episode grid and return the results directory.
 
-    Raises Refused when the run will not start, and PricesStale for a model run on a stale price file;
-    both before anything is created. An exception inside an episode propagates; `episodes.jsonl` keeps
-    every episode that finished. A row in `episodes.jsonl` is what marks an episode finished; after a
-    failure a transcript or ledger file can exist without one.
+    Raises Refused when the run will not start, PricesStale for a model run on a stale price file, and
+    ValueError for a damaged spend file; all before anything is created. An exception inside an episode
+    propagates; `episodes.jsonl` keeps every episode that finished. A row in `episodes.jsonl` is what
+    marks an episode finished; after a failure a transcript or ledger file can exist without one.
     """
     selected, prices, checked = _validate(cfg)
     run_id = run_id or new_run_id()
@@ -211,7 +211,7 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
     episodes_path = out / "episodes.jsonl"
     episodes_path.touch()
     (out / "ledgers").mkdir()
-    env = Env(cfg.services if cfg.services is not None else default_services(), os.environ.get("GROUNDHOG_RUNNER_TOKEN", ""))
+    env = Env(cfg.services if cfg.services is not None else default_services(), os.environ["GROUNDHOG_RUNNER_TOKEN"])
     for repeat in range(cfg.repeats):
         for name in names:
             for task in selected:

@@ -94,7 +94,7 @@ def _params_hash(body: ChargeIn) -> str:
 def _write(
     conn: psycopg.Connection, fault: dict | None, tool: str, args: dict, now_s: int, request_id: str
 ) -> tuple[Response, dict | int | None]:
-    """Apply the fault mode or the write. Return the response and the committed row or pending id."""
+    """Apply the fault mode or the write. Return the response and the committed row, the pending id, or None when nothing was written."""
     early = _early_fault(fault)
     if early is not None:
         return early, None
@@ -153,6 +153,7 @@ def post_charge(body: ChargeIn) -> Response:
 def list_charges(customer_id: str) -> Response:
     def handle(conn, fault, now_s, request_id):
         if fault is not None:
+            # A read has nothing to commit, so a fault with no early response answers 504.
             return _early_fault(fault) or _gateway_timeout()
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute("select * from charges where customer_id = %s order by charge_id", [customer_id])

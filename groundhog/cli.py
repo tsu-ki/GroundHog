@@ -54,7 +54,7 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _redact(text: str) -> str:
-    """Replace the value of each API_KEY environment variable in `text` with `<NAME>`."""
+    """Replace each API_KEY environment variable's value of 8 or more characters in `text` with `<NAME>`."""
     for name, value in os.environ.items():
         if name.endswith("API_KEY") and len(value) >= 8:
             text = text.replace(value, f"<{name}>")

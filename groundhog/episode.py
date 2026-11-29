@@ -70,7 +70,7 @@ def run_episode(
     if arm not in inst.task.arms:
         raise ValueError(f"task {inst.task.id} has no arm {arm!r}")
     if inst.task.kind == "inbound":
-        raise NotImplementedError("inbound episodes arrive with the sender")
+        raise NotImplementedError("inbound episodes are not implemented")
     name = db.create_episode_db(inst.episode_id)
     conn = None
     try:

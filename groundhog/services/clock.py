@@ -15,7 +15,7 @@ def now(conn: psycopg.Connection) -> int:
 
 
 def tick(conn: psycopg.Connection) -> int:
-    """Advance 5 s, land due writes, and return the new time."""
+    """Advance TICK_S seconds, land due writes, and return the new time."""
     advance_to(conn, now(conn) + TICK_S)
     return now(conn)
 

@@ -11,7 +11,7 @@ MODES = frozenset(
 def install(conn: psycopg.Connection, faults: list[dict]) -> None:
     """Insert faults. Keys: tool, nth_call (int or "all"), during_delivery, mode, delay_s, reason.
 
-    Raises ValueError on an unknown mode, or a fault with neither nth_call nor during_delivery.
+    Raises ValueError for a fault with no tool, an unknown mode, or neither nth_call nor during_delivery.
     Nothing is inserted if any fault is invalid.
     """
     for f in faults:

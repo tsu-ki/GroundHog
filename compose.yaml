@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: groundhog
       POSTGRES_DB: groundhog
     ports:
-      - "55432:5432"
+      - "127.0.0.1:55432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U groundhog -d groundhog"]
       interval: 2s
@@ -17,7 +17,7 @@ services:
     build: .
     command: uvicorn groundhog.services:app --host 0.0.0.0 --port 8790
     ports:
-      - "8790:8790"
+      - "127.0.0.1:8790:8790"
     environment:
       GROUNDHOG_DB_URL: postgresql://groundhog:groundhog@db:5432
       GROUNDHOG_RUNNER_TOKEN: ${GROUNDHOG_RUNNER_TOKEN}

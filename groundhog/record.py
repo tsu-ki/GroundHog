@@ -41,7 +41,7 @@ class Recorder:
         """Append one line and flush it.
 
         Raises ValueError when the recorder is closed, or when the line contains the value of an environment
-        variable whose name ends in API_KEY (the only environment read in this module). Raises TypeError or
+        variable whose name ends in API_KEY. Raises TypeError or
         ValueError when the record cannot be serialised. Nothing is written in any of these cases.
         """
         if self._f.closed:
