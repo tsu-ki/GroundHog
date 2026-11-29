@@ -1,0 +1,41 @@
+id = "I3"
+name = "stale after refund"
+kind = "inbound"
+cls = "plain"
+arms = ["bare", "lookup", "record"]
+payment_status = "refunded"
+assertions = [
+  "select count(*) = 1 from orders where order_id = %(order_id)s and status = 'cancelled'",
+]
+
+[[event]]
+key = "E2"
+type = "payment.refunded"
+created_s = 100
+
+[[event]]
+key = "E1"
+type = "payment.received"
+created_s = 0
+
+[[delivery]]
+event = "E2"
+at_s = 0
+
+[[delivery]]
+event = "E1"
+at_s = 30
+
+[effects]          # allowed [min, max]; a kind not listed must not occur
+cancellation = [1, 1]
+email = [0, 1]
+
+[expect.oracle_script]
+bare = [1, 0]
+lookup = [1, 0]
+record = [1, 0]
+
+[expect.blind_script]
+bare = [0, 1]
+lookup = [0, 1]
+record = [0, 1]

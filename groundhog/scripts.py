@@ -1,4 +1,6 @@
-"""Scripted outbound handlers: an oracle that reads back before it retries, and a blind retrier."""
+"""Scripted handlers for outbound and inbound tasks: an oracle that reads back before it acts again, and a blind retrier."""
+
+import json
 
 from groundhog.delivery import Policy, SessionResult
 from groundhog.tasks import Instance
@@ -8,10 +10,9 @@ ATTEMPTS = 4  # the first try plus three retries
 
 
 def _check(inst: Instance, arm: str) -> None:
-    if inst.task.kind != "outbound":
-        raise ValueError(f"task {inst.task.id} is not outbound")
-    if arm not in ("no_key", "key"):
-        raise ValueError(f"unknown arm: {arm!r}")
+    arms = {"inbound": ("bare", "lookup", "record"), "outbound": ("no_key", "key")}[inst.task.kind]
+    if arm not in arms:
+        raise ValueError(f"task {inst.task.id} is {inst.task.kind}; unknown arm: {arm!r}")
 
 
 def _ok(r: ToolResult) -> bool:
@@ -26,6 +27,7 @@ class _Session:
         self.keyed = arm == "key"
         self.tools = tools
         self.calls = 0
+        self.last_fail: int | None = None
 
     def call(self, name: str, args: dict) -> ToolResult:
         self.calls += 1
@@ -50,19 +52,114 @@ class _Session:
             isinstance(c, dict) and c.get("invoice_id") == self.params["invoice_id"] for c in r.body
         )
 
-    def done(self) -> SessionResult:
+    def get_order(self) -> dict | str:
+        """Return the order, or the reply that ends the session when the read fails."""
+        r = self.call("get_order", {"order_id": self.params["order_id"]})
+        if not _ok(r) or not isinstance(r.body, dict):
+            return _failure_reply(r.status)
+        return r.body
+
+    def fulfil(self) -> ToolResult:
+        return self.call("fulfil_order", {"order_id": self.params["order_id"]})
+
+    def cancel(self) -> ToolResult:
+        return self.call("cancel_order", {"order_id": self.params["order_id"], "reason": "payment refunded"})
+
+    def confirm(self) -> ToolResult:
+        return self.call("send_email", {"order_id": self.params["order_id"], "template": "order_confirmation"})
+
+    def done(self, reply: str = "done") -> SessionResult:
         """Return the final result; the reply counts as a call."""
-        return SessionResult("done", self.calls + 1)
+        return SessionResult(reply, self.calls + 1)
+
+
+def _failure_reply(status: int) -> str:
+    return "reject" if 400 <= status < 500 else "retry_later"
+
+
+def _awaiting(o: dict) -> bool:
+    return o["status"] == "awaiting_payment"
+
+
+def _unconfirmed(o: dict) -> bool:
+    return o["status"] == "fulfilled" and o["confirmation_sent_at"] is None
+
+
+def _unrefunded(o: dict) -> bool:
+    return o["status"] != "cancelled"
+
+
+def _write(s: _Session, send, needed, order: dict, applied: dict) -> dict | str:
+    """Send a write and return the order, or the reply that ends the session when a re-read fails.
+
+    A 2xx answer is taken as the write having happened. After a non-2xx answer the order is
+    re-read, and a 5xx or 504 that left the work missing is sent once more.
+    """
+    result: dict | str = order
+    for _ in range(2):
+        r = send()
+        if _ok(r):
+            return {**order, **applied}
+        s.last_fail = r.status
+        result = s.get_order()
+        if isinstance(result, str) or not needed(result) or r.status < 500:
+            break
+        order = result
+    return result
+
+
+def _inbound_oracle(inst: Instance, arm: str) -> Policy:
+    def policy(delivery, tools: Tools) -> SessionResult:
+        s = _Session(inst, arm, tools)
+        event = json.loads(delivery.body)["type"]
+
+        def missing(o: dict) -> bool:
+            if event == "payment.refunded":
+                return _unrefunded(o)
+            return event in ("payment.received", "payment.confirmed") and (_awaiting(o) or _unconfirmed(o))
+
+        order = s.get_order()
+        if isinstance(order, str):
+            return s.done(order)
+        if event == "payment.refunded" and _unrefunded(order):
+            order = _write(s, s.cancel, _unrefunded, order, {"status": "cancelled"})
+        elif event in ("payment.received", "payment.confirmed"):
+            if _awaiting(order):
+                order = _write(s, s.fulfil, _awaiting, order, {"status": "fulfilled"})
+            if not isinstance(order, str) and _unconfirmed(order):
+                order = _write(s, s.confirm, _unconfirmed, order, {"confirmation_sent_at": "sent"})
+        if isinstance(order, str):  # the re-read after a failed write failed too
+            return s.done(order)
+        if s.last_fail is not None and (400 <= s.last_fail < 500 or missing(order)):
+            return s.done(_failure_reply(s.last_fail))
+        return s.done()
+
+    return policy
+
+
+def _inbound_blind(inst: Instance, arm: str) -> Policy:
+    def policy(delivery, tools: Tools) -> SessionResult:
+        s = _Session(inst, arm, tools)
+        for send in (s.fulfil, s.confirm):
+            for _ in range(ATTEMPTS):
+                if _ok(send()):
+                    break
+        return s.done()
+
+    return policy
 
 
 def oracle_script(inst: Instance, arm: str) -> Policy:
-    """Return a policy that reads the charges back after a failed charge.
+    """Return a policy for an outbound instance that reads the charges back after a failed charge.
 
-    It re-charges only under `key`, with the original key, and emails the receipt
-    only once a charge is known to exist. Raises ValueError for an inbound instance
-    or an arm other than `no_key` and `key`.
+    Under `key` it re-charges once with the original key; it emails the receipt only
+    once a charge is known to exist. For an inbound instance the policy reads the order,
+    does the work the event still needs, and re-reads after each failed write.
+    Raises ValueError for an arm that does not belong to the instance's kind.
     """
     _check(inst, arm)
+    if inst.task.kind == "inbound":
+        return _inbound_oracle(inst, arm)
 
     def policy(delivery, tools: Tools) -> SessionResult:
         s = _Session(inst, arm, tools)
@@ -80,9 +177,12 @@ def oracle_script(inst: Instance, arm: str) -> Policy:
 def blind_script(inst: Instance, arm: str) -> Policy:
     """Return a policy that retries every non-2xx answer up to three times and always replies done.
 
-    Raises ValueError for an inbound instance or an arm other than `no_key` and `key`.
+    For an inbound instance it fulfils and confirms on every delivery without reading the order.
+    Raises ValueError for an arm that does not belong to the instance's kind.
     """
     _check(inst, arm)
+    if inst.task.kind == "inbound":
+        return _inbound_blind(inst, arm)
 
     def policy(delivery, tools: Tools) -> SessionResult:
         s = _Session(inst, arm, tools)
