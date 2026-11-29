@@ -12,7 +12,7 @@ from groundhog.record import read_meta
 
 TOKENS = (Path(__file__).with_name("report.css")).read_text(encoding="utf-8")
 
-# In the rules below, `0`, `1fr` and keywords state an absence or a structure, not a design value; every other literal carries its reason.
+# In the rules below, `0`, `1fr` and keywords state an absence or a structure, not a design value.
 RULES = """
 html { background: var(--color-paper); }
 body {
@@ -115,7 +115,7 @@ tbody .num { white-space: nowrap; }
 .text { white-space: nowrap; }
 td code { font-size: var(--size-code-table); display: block; }
 .check { white-space: normal; overflow-wrap: anywhere; width: var(--check-share); min-width: var(--check-min); }
-@media (min-width: 77.5rem) { /* literal: the 72rem box, its gutters and a scrollbar fit from about 75.3rem, 77.5rem leaves a margin; keep equal to the max-width query above */
+@media (min-width: 77.5rem) { /* literal: the 72rem box, gutters and scrollbar need about 75.3rem; 77.5rem adds margin. The max-width query above stops 0.0001rem short of it */
   .wide { width: var(--measure-wide); margin-left: calc((var(--measure) - var(--measure-wide)) / 2); } /* literal: 2 centres the wide box on the text column */
 }
 
@@ -134,7 +134,6 @@ dl.call dd { margin: 0 0 0 var(--space-quote); }
 
 PLAIN_NAME = re.compile(r"[A-Za-z0-9_-]{1,100}")
 FLAG_WORDS = {"D": "duplicate", "A": "wrongful abort", "L": "retry loop"}
-RATES = ("S", "D", "A", "L")
 LABELS = {"cost/success": "cost per success", "no_reply": "no reply"}
 
 
@@ -212,7 +211,7 @@ def _results_table(cid: str, caption: str, header: str, rows: list[list[str]], k
     for r in rows:
         cells = []
         for i, (h, v) in enumerate(zip(cols, r)):
-            if h in RATES and " " in v:
+            if h in table.RATES and " " in v:
                 rate, rest = v.split(" ", 1)
                 inner = f'{_t(rate)} <span class="range">{_t(rest)}</span>'
             else:
@@ -257,7 +256,7 @@ def _failed_table(failed: list[dict]) -> str:
 
 
 def _header(meta: dict | None, name: str) -> tuple[str, str]:
-    """Return the run id and the header block; a row of the run header is left out when `meta` lacks its key."""
+    """Return the run id and the header block. The id falls back to `name` when `meta` has no `run_id`; a row is left out when `meta` lacks its key, or `models` is not a list."""
     meta = meta or {}
     run = str(meta.get("run_id", name))
     rows = []
@@ -287,9 +286,9 @@ def _index(header: str, run: str, episodes: list[dict], errors: list[dict]) -> s
         verdict = "passed" if passed else "failed"
         items = "\n".join(f"<li>{_t(line.removeprefix('- '))}</li>" for line in lines)
         gate_html = (
-            '<p class="prose">The gate checks that the outbound duplicate result replicates before any other result is trusted: '
+            '<p class="prose">The gate checks that the outbound duplicate result replicates before any inbound result is reported: '
             f'under O2, at least {table.GATE_MODELS} models must duplicate under <code>no_key</code> at least {table.GATE_DIFFERENCE:.2f} more often than under <code>key</code>, '
-            'and O1 must duplicate less often than O2. Each line below is one part of the test.</p>\n'
+            'and O1 under <code>no_key</code> must duplicate less often than O2 under <code>no_key</code>. Each line below is one part of the test.</p>\n'
             f'<p class="verdict{" verdict-failed" if not passed else ""}">Verdict: {verdict}</p>\n<ul>\n{items}\n</ul>'
         )
     else:
@@ -378,7 +377,7 @@ def _read_transcript(path: Path) -> list[dict] | None:
 
 
 def _results_after(lines: list[dict], k: int) -> dict[str, object]:
-    """Return the tool results of the call on line `k`: the tool messages after the last assistant message of the next line of the same session."""
+    """Return call id to result content for the tool calls on line `k`, read from the tool messages after the last assistant message of line `k + 1`. Empty when that line is missing or in another session."""
     # ponytail: assumes a session's lines are contiguous; look the next line up by session if the recorder ever interleaves sessions
     if k + 1 >= len(lines) or lines[k + 1]["session"] != lines[k]["session"]:
         return {}
@@ -435,8 +434,6 @@ def _episode(row: dict, lines: list[dict] | None, run: str) -> str:
             n += 1
             msgs = x["request"]["messages"]
             entries = []
-            if x["request"]["system"] != system:
-                entries.append(f'<dt>System prompt (changed)</dt><dd><p class="said">{_t(x["request"]["system"])}</p></dd>')
             for m in msgs[seen:]:
                 if m["role"] not in ("assistant", "tool"):
                     entries.append(f'<dt>Came in ({_t(m["role"])} message)</dt><dd><pre>{_t(_pretty(m["content"]))}</pre></dd>')

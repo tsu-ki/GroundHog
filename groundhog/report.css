@@ -6,7 +6,7 @@
   --color-visited: #710000;
   --color-underline: #b67676;
   --color-quote-ink: #444444;
-  --color-rule-muted: #8c8c8c; /* 3.36:1 on paper; the mark needs 3:1 */
+  --color-rule-muted: #8c8c8c; /* 3.36:1 on paper; non-text marks need 3:1 */
 
   /* Faces: system fonts only. Georgia is last because its figures are old-style and break number columns. */
   --font-text: "TeX Gyre Schola", "Century Schoolbook", "C059", "Century Schoolbook L", Charter, "Bitstream Charter", "Charis SIL", Cambria, Georgia, serif;
@@ -45,7 +45,7 @@
   --check-share: 45%;            /* failed-check column's share of the failed table */
   --check-min: 18rem;            /* failed-check column floor so SQL stays readable in a narrow scroll box */
   --pin-min: 7rem;               /* narrowest the pinned first column gets when its text wraps */
-  --pin-max: 40vw;               /* widest the pinned first column grows; about 40% of a 375px table box */
+  --pin-max: 40vw;               /* widest the pinned first column grows; 150px at a 375px viewport */
 
   /* Rules and edges. */
   --rule-heavy: 0.125rem;        /* 2px table top and bottom */
