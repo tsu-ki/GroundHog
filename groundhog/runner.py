@@ -150,7 +150,7 @@ def _load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task
     if not os.environ.get("GROUNDHOG_RUNNER_TOKEN"):
         raise Refused("GROUNDHOG_RUNNER_TOKEN is not set")
     try:
-        meta = json.loads((src / "meta.json").read_text())
+        meta = json.loads((src / "meta.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise Refused(f"cannot read {src / 'meta.json'}: {e!r}") from e
     if not isinstance(meta, dict):
@@ -303,6 +303,10 @@ def _attempts(eid: str, play: Callable[[], EpisodeResult], meta: dict, meta_path
     return None, last
 
 
+def _write_table(out: Path, meta: dict) -> None:
+    (out / "table.md").write_text(render(read_episodes(out), meta["errors"]), encoding="utf-8")
+
+
 def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
     """Run the episode grid, or replay a recorded run, and return the results directory.
 
@@ -421,12 +425,12 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
             _append(episodes_path, row)
             failed_in_a_row = failed_in_a_row + 1 if error else 0
             if failed_in_a_row == MAX_FAILED_IN_A_ROW:
-                (out / "table.md").write_text(render(read_episodes(out)))
+                _write_table(out, meta)
                 raise RunAborted(error)
     except RunStopped as e:
         meta["stopped"] = e.cap
         meta_path.write_text(json.dumps(meta, indent=2) + "\n")
-        (out / "table.md").write_text(render(read_episodes(out)))
+        _write_table(out, meta)
         raise
-    (out / "table.md").write_text(render(read_episodes(out)))
+    _write_table(out, meta)
     return out

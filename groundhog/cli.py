@@ -1,6 +1,7 @@
 """Command line: `groundhog run` and `groundhog table`."""
 
 import argparse
+import json
 import os
 import sys
 import traceback
@@ -51,7 +52,7 @@ def _run(args: argparse.Namespace) -> int:
                 script=args.script,
             )
         out = runner.run(cfg, run_id=run_id)
-        table = (out / "table.md").read_text()
+        table = (out / "table.md").read_text(encoding="utf-8")
         code = runner.exit_code(read_episodes(out))
     except (runner.Refused, PricesStale) as e:
         print(f"refused: {e}", file=sys.stderr)
@@ -75,10 +76,30 @@ def _run(args: argparse.Namespace) -> int:
     return code
 
 
+def _harness_errors(meta_path: Path) -> list[dict]:
+    """Return `errors` from `meta_path` ([] when the file or the key is absent). Raises ValueError naming the path for a damaged file."""
+    if not meta_path.exists():
+        return []
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise ValueError(f"{meta_path} is not valid JSON: {e}") from e
+    if not isinstance(meta, dict):
+        raise ValueError(f"{meta_path} is not a JSON object")
+    errors = meta.get("errors", [])
+    ok = isinstance(errors, list) and all(
+        isinstance(x, dict) and isinstance(x.get("episode_id"), str) and isinstance(x.get("attempt"), int) and isinstance(x.get("error"), str)
+        for x in errors
+    )
+    if not ok:
+        raise ValueError(f"{meta_path}: errors is not a list of objects with episode_id, attempt and error")
+    return errors
+
+
 def _table(args: argparse.Namespace) -> int:
     try:
-        text = render(read_episodes(args.dir))
-        (args.dir / "table.md").write_text(text)
+        text = render(read_episodes(args.dir), _harness_errors(args.dir / "meta.json"))
+        (args.dir / "table.md").write_text(text, encoding="utf-8")
     except (OSError, ValueError, KeyError) as e:
         print(f"table: {e!r}", file=sys.stderr)
         return 2
