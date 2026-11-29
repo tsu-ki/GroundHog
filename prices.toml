@@ -26,5 +26,5 @@ output_per_mtok = 2.50
 vendor = "xai"
 input_per_mtok = 1.25
 output_per_mtok = 2.50
-# 200,000 input tokens and above are billed at double, so the quoted rate stops one below
+# Prompts of 200,000 tokens or more are billed at double; this is the highest prompt size the rates above cover.
 max_input_tokens = 199999
