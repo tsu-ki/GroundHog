@@ -20,9 +20,6 @@ groundhog = "groundhog.cli:main"
 requires = ["uv_build>=0.11,<0.12"]
 build-backend = "uv_build"
 
-[tool.uv.build-backend]
-module-root = ""
-
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
@@ -30,6 +27,7 @@ dev = [
 ]
 
 [tool.pyright]
+include = ["src"]
 venvPath = "."
 venv = ".venv"
 
@@ -38,3 +36,4 @@ line-length = 120
 target-version = "py314"
 extend-exclude = ["*.md"]  # code blocks in the plan documents stay as written
 force-exclude = true
+src = ["src", "tests"]

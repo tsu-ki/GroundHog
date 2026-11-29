@@ -4,5 +4,5 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_NO_DEV=1 PATH=/app/.venv/bin:$PAT
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project
-COPY groundhog ./groundhog
+COPY src ./src
 RUN uv sync --frozen
