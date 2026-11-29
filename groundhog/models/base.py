@@ -49,6 +49,18 @@ class Turn:
             raise ValueError(f"unknown stop: {self.stop!r}")
 
 
+def turn_from_dict(d: dict) -> Turn:
+    """Return the Turn that `dataclasses.asdict` turned into `d`. Raises KeyError, TypeError or ValueError for a dict that is not one."""
+    return Turn(
+        d["text"],
+        [ToolCall(**c) for c in d["tool_calls"]],
+        Usage(**d["usage"]),
+        d["model_id"],
+        d["stop"],
+        d["raw"],
+    )
+
+
 class Model(Protocol):
     """A model behind one vendor API.
 

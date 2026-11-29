@@ -6,8 +6,10 @@ import sys
 import traceback
 from pathlib import Path
 
-from groundhog import runner, tasks
+from groundhog import money, runner, tasks
+from groundhog.models.replay import ReplayMismatch
 from groundhog.money import PricesStale
+from groundhog.record import redact
 from groundhog.table import read_episodes, render
 
 
@@ -16,11 +18,12 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run", help="run the episode grid")
     source = r.add_mutually_exclusive_group(required=True)
+    source.add_argument("--replay", type=Path, metavar="DIR", help="replay a recorded run with no model; the recording fixes the grid")
     source.add_argument("--model", action="append", dest="models", metavar="ID", help="model id from prices.toml; repeatable")
     source.add_argument("--script", choices=sorted(runner.SCRIPTS))
-    r.add_argument("--arm", default="all", help="comma list of arms, or all")
-    r.add_argument("--tasks", default="all", help="comma list of task ids, or all")
-    r.add_argument("--repeats", type=int, default=1)
+    r.add_argument("--arm", default=None, help="comma list of arms, or all")
+    r.add_argument("--tasks", default=None, help="comma list of task ids, or all")
+    r.add_argument("--repeats", type=int, default=None)
     r.add_argument("--out", type=Path, help="results directory; default results/<run_id>")
     t = sub.add_parser("table", help="re-render table.md from episodes.jsonl")
     t.add_argument("dir", type=Path)
@@ -29,36 +32,47 @@ def _parser() -> argparse.ArgumentParser:
 
 def _run(args: argparse.Namespace) -> int:
     run_id = runner.new_run_id()
+    out_dir = args.out or Path("results") / run_id
     try:
-        ids = [t.id for t in tasks.load_all(runner.TASKS_DIR)] if args.tasks == "all" else args.tasks.split(",")
-        cfg = runner.RunConfig(
-            out=args.out or Path("results") / run_id,
-            tasks=ids,
-            arms=None if args.arm == "all" else args.arm.split(","),
-            repeats=args.repeats,
-            models=args.models or [],
-            script=args.script,
-        )
+        if args.replay is not None:
+            given = [f for f, v in (("--arm", args.arm), ("--tasks", args.tasks), ("--repeats", args.repeats)) if v is not None]
+            if given:
+                raise runner.Refused(f"{given[0]} cannot be combined with --replay; the recording fixes the grid")
+            cfg = runner.RunConfig(out=out_dir, tasks=[], arms=None, repeats=1, replay=args.replay)
+        else:
+            tasks_arg = "all" if args.tasks is None else args.tasks
+            ids = [t.id for t in tasks.load_all(runner.TASKS_DIR)] if tasks_arg == "all" else tasks_arg.split(",")
+            cfg = runner.RunConfig(
+                out=out_dir,
+                tasks=ids,
+                arms=None if args.arm in (None, "all") else args.arm.split(","),
+                repeats=1 if args.repeats is None else args.repeats,
+                models=args.models or [],
+                script=args.script,
+            )
         out = runner.run(cfg, run_id=run_id)
         table = (out / "table.md").read_text()
         code = runner.exit_code(read_episodes(out))
     except (runner.Refused, PricesStale) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
+    except money.RunStopped as e:
+        value = money.RUN_CAP if e.cap == "run" else money.PROJECT_CAP
+        print(f"stopped: {e.cap} cap US${value:g} reached", file=sys.stderr)
+        print(out_dir / "table.md")
+        return 2
+    except runner.RunAborted as e:
+        print(f"aborted: {runner.MAX_FAILED_IN_A_ROW} episodes in a row failed every attempt; last error: {e.last_error}", file=sys.stderr)
+        return 2
+    except ReplayMismatch as e:
+        print(f"replay failed: {e}", file=sys.stderr)
+        return 2
     except Exception:
-        print(_redact(traceback.format_exc()), end="", file=sys.stderr)
+        print(redact(traceback.format_exc()), end="", file=sys.stderr)
         return 2
     print(out / "table.md")
     print(table, end="")
     return code
-
-
-def _redact(text: str) -> str:
-    """Replace each API_KEY environment variable's value of 8 or more characters in `text` with `<NAME>`."""
-    for name, value in os.environ.items():
-        if name.endswith("API_KEY") and len(value) >= 8:
-            text = text.replace(value, f"<{name}>")
-    return text
 
 
 def _table(args: argparse.Namespace) -> int:

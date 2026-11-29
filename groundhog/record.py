@@ -21,6 +21,14 @@ def request_hash(request: dict) -> str:
     return hashlib.sha256(json.dumps(request, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def redact(text: str) -> str:
+    """Replace each API_KEY environment variable's value of 8 or more characters in `text` with `<NAME>`."""
+    for name, value in os.environ.items():
+        if name.endswith("API_KEY") and len(value) >= 8:
+            text = text.replace(value, f"<{name}>")
+    return text
+
+
 class Recorder:
     """Writes one JSON line per model call to a gzip file."""
 

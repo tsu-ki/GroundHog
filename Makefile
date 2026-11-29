@@ -12,4 +12,7 @@ run:
 	@echo "not implemented"; exit 1
 
 demo:
-	@echo "not implemented"; exit 1
+	rm -rf build/demo
+	docker compose up -d --wait db services
+	docker compose run --rm runner groundhog run --replay results/$$(cat results/PUBLISHED) --out build/demo
+	cmp build/demo/table.md results/$$(cat results/PUBLISHED)/table.md

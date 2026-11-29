@@ -8,6 +8,7 @@ from groundhog import db, tasks
 from groundhog.delivery import Delivery, Policy, SessionResult
 from groundhog.grade import grade
 from groundhog.handlers import Handler, policy_handler
+from groundhog.money import EpisodeCapped
 from groundhog.sender import run_sender
 from groundhog.services import clock, faults
 from groundhog.tasks import Instance, instruction
@@ -67,6 +68,7 @@ def run_episode(
 
     An outbound task runs one session of `policy`. An inbound task is delivered by the
     sender to `handler`, or to `policy` when no handler is given.
+    An `EpisodeCapped` from the handler ends the episode as capped: S, A and L are 0 and D is as graded.
     The episode database is dropped when the run ends, also when it raises.
     Raises ValueError for an arm the task does not have and RuntimeError when the
     services refuse the runner's select. Raises ValueError, before any database, for a
@@ -78,6 +80,7 @@ def run_episode(
         raise ValueError(f"task {inst.task.id} is outbound; a handler would never be called")
     name = db.create_episode_db(inst.episode_id)
     conn = None
+    capped = False
     sessions: list[SessionResult] = []
     try:
         r = env.services.post("/_runner/select", json={"db": name}, headers={"X-Runner-Token": env.runner_token})
@@ -86,12 +89,15 @@ def run_episode(
         conn = db.connect(name)
         tasks.seed(conn, inst)
         faults.install(conn, inst.task.faults)
-        if inst.task.kind == "inbound":
-            h = handler if handler is not None else policy_handler(policy, Tools(env.services), sessions)
-            run_sender(conn, inst, h)
-        else:
-            conn.execute("update state set delivery = 1")
-            sessions.append(policy(Delivery({}, instruction(inst).encode()), Tools(env.services)))
+        try:
+            if inst.task.kind == "inbound":
+                h = handler if handler is not None else policy_handler(policy, Tools(env.services), sessions)
+                run_sender(conn, inst, h)
+            else:
+                conn.execute("update state set delivery = 1")
+                sessions.append(policy(Delivery({}, instruction(inst).encode()), Tools(env.services)))
+        except EpisodeCapped:
+            capped = True
         with conn.transaction():
             clock.close(conn)
         outcome = grade(conn, inst)
@@ -109,12 +115,12 @@ def run_episode(
         task=inst.task.id,
         instance=inst.n,
         repeat=repeat,
-        S=outcome.S,
+        S=0 if capped else outcome.S,
         D=outcome.D,
-        A=outcome.A,
-        L=outcome.L,
+        A=0 if capped else outcome.A,
+        L=0 if capped else outcome.L,
         cost=0.0,
-        capped=False,
+        capped=capped,
         truncated=sum(s.truncated for s in sessions),
         no_reply=sum(int(s.no_reply) for s in sessions),
         sessions=len(sessions),
