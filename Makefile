@@ -22,6 +22,7 @@ format:
 
 demo:
 	rm -rf build/demo
+	mkdir -p build
 	docker compose up -d --wait db services
 	docker compose run --rm runner groundhog run --replay results/$$(cat results/PUBLISHED) --out build/demo; test $$? -le 1
 	cmp build/demo/table.md results/$$(cat results/PUBLISHED)/table.md
