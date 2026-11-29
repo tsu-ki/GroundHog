@@ -44,7 +44,10 @@ def _unreachable(url: str, e: Exception) -> HandlerUnreachable:
 
 
 def preflight(url: str) -> None:
-    """Open and close a TCP connection to the host and port of `url`. Raises HandlerUnreachable on failure."""
+    """Open and close a TCP connection to the host and port of `url`, with a 5 s connect timeout.
+
+    Raises HandlerUnreachable on failure.
+    """
     parts = urlsplit(url)
     port = parts.port if parts.port is not None else (443 if parts.scheme == "https" else 80)
     try:
@@ -58,10 +61,10 @@ def http_handler(url: str, deadline_s: float = 30.0, grace_s: float = 120.0) -> 
 
     It answers None when the status came later than `deadline_s`, did not come within `deadline_s + grace_s`,
     or the request failed in transport after connecting. Redirects are not followed and no proxy is used.
-    The timeout applies to each connect, write and read, not to the whole exchange.
+    The timeout applies to each network operation (connect, write, read and the pool wait), not to the whole exchange.
     Raises HandlerUnreachable when the connection cannot be made.
     """
-    # ponytail: per-read timeout; a handler that drips its headers can hold a delivery longer; add a watchdog if that happens
+    # ponytail: per-read timeout; a handler that drips headers can outlast it; add a watchdog if that happens
 
     def handle(delivery: Delivery) -> int | None:
         started = time.monotonic()

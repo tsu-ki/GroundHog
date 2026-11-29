@@ -115,7 +115,10 @@ def new_run_id() -> str:
 
 
 def command_line(cfg: RunConfig) -> str:
-    """Return the `groundhog run` command that reproduces `cfg`."""
+    """Return the `groundhog run` command that reproduces `cfg`.
+
+    A handler URL is recorded as scheme, host and port, so the command names the handler but may not reproduce the run.
+    """
     if cfg.replay is not None:
         return f"groundhog run --replay {cfg.replay} --out {cfg.out}"
     if cfg.handler_url is not None:
@@ -261,9 +264,10 @@ def _validate(cfg: RunConfig) -> tuple[list[tasks.Task], dict[str, money.Price],
         if tid not in known:
             raise Refused(f"no task {tid!r} in {TASKS_DIR}")
     selected = [known[tid] for tid in cfg.tasks]
-    for t in selected:
-        if cfg.handler_url is not None and t.kind != "inbound":
-            raise Refused(f"task {t.id} is outbound; a handler URL runs inbound tasks only")
+    if cfg.handler_url is not None:
+        for t in selected:
+            if t.kind != "inbound":
+                raise Refused(f"task {t.id} is outbound; a handler URL runs inbound tasks only")
     for arm in cfg.arms or []:
         if not any(arm in t.arms for t in selected):
             raise Refused(f"none of the selected tasks has arm {arm!r}")
@@ -349,15 +353,15 @@ def _attempts(
 
 
 def _no_policy(delivery: Delivery, tools: Tools) -> SessionResult:
-    """Stand in for the policy of an external episode, which never runs one."""
+    """Policy of an external episode. Never called; raises AssertionError if it is."""
     raise AssertionError("an external episode runs no policy")
 
 
 def _write_summary(out: Path, run_id: str, handler: str) -> None:
-    """Write `summary.json` in `out` from its `episodes.jsonl`: per-task flag means, the rows with S == 0, the exit code.
+    """Write `summary.json` in `out`: per-task means of S, D, A and L over rows without an error, every row with
+    S == 0 under `failed`, and the exit code. `handler` is the recorded URL.
 
-    Takes the results directory, the run id and the recorded handler URL. Raises OSError or ValueError
-    when `episodes.jsonl` cannot be read, and KeyError for a row missing a field.
+    Raises OSError or ValueError when `episodes.jsonl` cannot be read, KeyError for a row missing a field.
     """
     rows = read_episodes(out)
     by_task: dict[str, dict[str, float]] = {}
@@ -376,15 +380,15 @@ def _write_table(out: Path, meta: dict) -> None:
 def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
     """Run the episode grid, or replay a recorded run, and return the results directory.
 
-    Raises Refused when the run will not start, PricesStale for a model run on a stale price file, and
-    ValueError for a damaged spend file; all before anything is created. `episodes.jsonl` keeps every
-    finished episode.
+    Raises Refused when the run will not start, PricesStale for a model run on a stale price file,
+    HandlerUnreachable for an unreachable handler URL, and ValueError for a damaged spend file; all before
+    anything is created. `episodes.jsonl` keeps every finished episode.
 
     An episode whose next call would pass its cap ends as capped and the grid goes on; the cap covers all
     attempts of the episode together, and the row's `cost` is everything spent on it.
-    An exception in an episode is run again, up to MAX_ATTEMPTS in all, each error going into `meta.json`;
-    after the last failure the episode gets a row with `error` set. An external episode is run once.
-    An external run also writes `summary.json`, also when it aborts.
+    An exception in an episode is run again, up to MAX_ATTEMPTS in all (once for an external episode), each
+    error going into `meta.json`; after the last failure the episode gets a row with `error` set.
+    An external run also writes `summary.json`, including when it aborts.
     After MAX_FAILED_IN_A_ROW such rows in a row the run writes `table.md` and raises RunAborted.
     RunStopped sets `meta["stopped"]` to the cap, writes `table.md` from the finished episodes and
     propagates; the episode in flight gets no row.

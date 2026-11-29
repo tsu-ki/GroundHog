@@ -75,9 +75,9 @@ def run_episode(
     An `EpisodeCapped` from the handler ends the episode as capped: S, A and L are 0 and D is as graded.
     The episode database is dropped when the run ends, also when it raises.
     The arm EXTERNAL is accepted with a `handler` only.
-    Raises ValueError for an arm the task does not have and RuntimeError when the services refuse the
-    runner's select. Raises ValueError, before any database, for a `handler` given with an outbound
-    task, which would never call it.
+    Raises ValueError for an arm the task does not have, for the EXTERNAL arm without a `handler`, and for a
+    `handler` given with an outbound task, which would never call it; all before any database. Raises
+    RuntimeError when the services refuse the runner's select.
     """
     if arm == EXTERNAL:
         if handler is None:
