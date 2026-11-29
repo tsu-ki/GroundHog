@@ -15,10 +15,10 @@ kill $!
 
 Exit codes:
 
-- 0: no episode had a duplicate effect, a wrongful abort or a retry loop.
-- 1: at least one episode did.
+- 0: every episode succeeded, with no duplicate effect, wrongful abort or retry loop.
+- 1: at least one episode failed or had one of those.
 - 2, which takes precedence over 1: the run was refused, the handler could not be reached, or an episode could not be run.
 
-Exit 0 does not by itself mean every episode succeeded: `build/check/summary.json` lists each episode that did not under `failed`.
+`build/check/summary.json` lists each failed episode under `failed`.
 
 `--out` must be a new or empty directory, so remove `build/check` or name another before running again. `docker compose down` stops the services.

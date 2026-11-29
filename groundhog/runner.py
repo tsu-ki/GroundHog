@@ -142,10 +142,10 @@ def git_commit() -> str:
 
 
 def exit_code(episodes: list[dict]) -> int:
-    """Return 2 when any episode has an error, else 1 when any has D, A or L set, else 0."""
+    """Return 2 when any episode has an error, else 1 when any has D, A or L set or an external row has S != 1, else 0."""
     if any(e["error"] for e in episodes):
         return 2
-    return int(any(e["D"] == 1 or e["A"] == 1 or e["L"] == 1 for e in episodes))
+    return int(any(e["D"] == 1 or e["A"] == 1 or e["L"] == 1 or (e.get("model") == EXTERNAL and e["S"] != 1) for e in episodes))
 
 
 def _check_out(out: Path) -> None:
