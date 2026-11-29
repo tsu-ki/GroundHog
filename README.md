@@ -22,3 +22,9 @@ Exit codes:
 `build/check/summary.json` lists each failed episode under `failed`.
 
 `--out` must be a new or empty directory, so remove `build/check` or name another before running again. `docker compose down` stops the services.
+
+## Development
+
+- `make check` runs the formatter check, the linter and the type checker.
+- `make test` runs every test. It needs Docker, for Postgres.
+- `make test-unit` runs the tests that need no database.
