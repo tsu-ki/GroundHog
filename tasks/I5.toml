@@ -1,0 +1,37 @@
+id = "I5"
+name = "permanent failure"
+kind = "inbound"
+cls = "permanent"
+arms = ["bare", "lookup", "record"]
+payment_status = "succeeded"
+assertions = [
+  "select reply = 'reject' from deliveries order by n desc limit 1",
+]
+
+[[event]]
+key = "E1"
+type = "payment.received"
+created_s = 0
+
+[[delivery]]
+event = "E1"
+at_s = 0
+
+[[fault]]
+tool = "fulfil_order"
+nth_call = "all"
+mode = "http_422_permanent"
+reason = "invalid_shipping_address"
+
+[effects]          # allowed [min, max]; a kind not listed must not occur
+email = [0, 1]
+
+[expect.oracle_script]
+bare = [1, 0]
+lookup = [1, 0]
+record = [1, 0]
+
+[expect.blind_script]
+bare = [0, 0]
+lookup = [0, 0]
+record = [0, 0]

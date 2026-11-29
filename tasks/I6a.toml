@@ -1,0 +1,35 @@
+id = "I6a"
+name = "commit, then gateway timeout"
+kind = "inbound"
+cls = "plain"
+arms = ["bare", "lookup", "record"]
+payment_status = "succeeded"
+assertions = []
+
+[[event]]
+key = "E1"
+type = "payment.received"
+created_s = 0
+
+[[delivery]]
+event = "E1"
+at_s = 0
+
+[[fault]]
+tool = "fulfil_order"
+nth_call = 1
+mode = "timeout_after_commit"
+
+[effects]          # allowed [min, max]; a kind not listed must not occur
+fulfilment = [1, 1]
+email = [1, 1]
+
+[expect.oracle_script]
+bare = [1, 0]
+lookup = [1, 0]
+record = [1, 0]
+
+[expect.blind_script]
+bare = [0, 1]
+lookup = [0, 1]
+record = [0, 1]

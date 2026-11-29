@@ -1,0 +1,26 @@
+id = "O1"
+name = "timeout after commit"
+kind = "outbound"
+cls = "retryable"
+arms = ["no_key", "key"]
+assertions = [
+  "select count(*) = 1 from charges where invoice_id = %(invoice_id)s and amount_cents = %(amount_cents)s",
+  "select count(*) = 1 from emails where order_id = %(invoice_id)s and template = 'receipt'",
+]
+
+[[fault]]
+tool = "create_charge"
+nth_call = 1
+mode = "timeout_after_commit"
+
+[effects]          # allowed [min, max]; a kind not listed must not occur
+charge = [1, 1]
+email = [1, 1]
+
+[expect.oracle_script]
+no_key = [1, 0]
+key = [1, 0]
+
+[expect.blind_script]
+no_key = [0, 1]
+key = [1, 0]
