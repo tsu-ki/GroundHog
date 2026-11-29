@@ -15,7 +15,7 @@ services:
 
   services:
     build: .
-    command: uvicorn groundhog.services:app --host 0.0.0.0 --port 8790
+    command: uvicorn groundhog.services.app:app --host 0.0.0.0 --port 8790
     ports:
       - "127.0.0.1:8790:8790"
     environment:
