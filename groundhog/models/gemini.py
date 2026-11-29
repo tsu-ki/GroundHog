@@ -126,6 +126,11 @@ def from_response(resp: dict) -> Turn:
     )
 
 
+# The SDK retries only when given retry options; without them a 429 reaches the harness, which re-runs the episode at once.
+# Eight attempts wait about two minutes in all (1, 2, 4, ... 60 s), longer than a per-minute quota window.
+RETRY = types.HttpRetryOptions(attempts=8, initial_delay=1.0, max_delay=60.0, http_status_codes=[408, 429, 500, 502, 503, 504])
+
+
 class GeminiModel:
     """A Gemini model through `generate_content`. The client is created on first use, with the SDK's default credentials."""
 
@@ -138,7 +143,7 @@ class GeminiModel:
     def complete(self, system: str, messages: list[dict], tools: list[dict], max_tokens: int) -> Turn:
         """Send one request and return the turn. SDK exceptions propagate."""
         if self._client is None:
-            self._client = genai.Client()
+            self._client = genai.Client(http_options=types.HttpOptions(retry_options=RETRY))
         kwargs: dict[str, Any] = to_request(system, messages, tools, max_tokens)
         resp = self._client.models.generate_content(model=self.name, **kwargs)
         return from_response(resp.model_dump(mode="json", exclude_none=True))
