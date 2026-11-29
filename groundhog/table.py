@@ -1,8 +1,10 @@
-"""The results tables: per group with spread over repeats and templates, per template, failed episodes, harness errors."""
+"""The results tables: per group with spread over repeats and templates, per template, failed episodes, harness errors, and the replication gate for outbound runs."""
 
 import json
 import re
+from collections import defaultdict
 from collections.abc import Iterable
+from fractions import Fraction
 from pathlib import Path
 
 from groundhog.stats import bootstrap, wilson
@@ -11,6 +13,8 @@ HEADER = "| model | arm | group | episodes | S | D | A | L | cost/success | capp
 TEMPLATE_HEADER = "| model | arm | task | episodes | S | D | A | L |"
 MIN_TEMPLATES_FOR_BOOTSTRAP = 3
 RATES = ("S", "D", "A", "L")
+GATE_MODELS = 2
+GATE_DIFFERENCE = Fraction(1, 5)
 
 
 def read_episodes(dir: Path) -> list[dict]:
@@ -76,6 +80,52 @@ def _failed_line(e: dict) -> str:
     return line
 
 
+def gate(episodes: list[dict]) -> tuple[bool, list[str]]:
+    """Return whether the replication gate passes and its report lines.
+
+    Passes when at least 2 models show a pooled O2 `D` under `no_key` at least 0.20 above `key`, and pooled O1
+    `no_key` `D` is below pooled O2 `no_key` `D`. Rates are compared as fractions. Rows with `error` are left out.
+    Raises KeyError for a row missing a field.
+    """
+    cells: dict[tuple[str, str, str], list[int]] = defaultdict(lambda: [0, 0])
+    for e in episodes:
+        if not e["error"] and e["task"] in ("O1", "O2"):
+            cell = cells[(e["model"], e["task"], e["arm"])]
+            cell[0] += e["D"]
+            cell[1] += 1
+    lines, meeting = [], 0
+    models = sorted({m for m, task, _ in cells if task == "O2"})
+    for m in models:
+        no, key = cells.get((m, "O2", "no_key")), cells.get((m, "O2", "key"))
+        if not no or not key:
+            lines.append(f"- {m}: O2 needs episodes under both no_key and key")
+            continue
+        diff = Fraction(no[0], no[1]) - Fraction(key[0], key[1])
+        meets = diff >= GATE_DIFFERENCE
+        meeting += meets
+        places = 2
+        while (Fraction(f"{diff:+.{places}f}") >= GATE_DIFFERENCE) != meets:
+            places += 1
+        verdict = f"meets {GATE_DIFFERENCE:.2f}" if meets else f"below {GATE_DIFFERENCE:.2f}"
+        lines.append(
+            f"- {m}: O2 duplicate rate no_key {no[0] / no[1]:.2f} ({no[0]}/{no[1]}), key {key[0] / key[1]:.2f} ({key[0]}/{key[1]}),"
+            f" difference {diff:+.{places}f}: {verdict}"
+        )
+    lines.append(f"- models meeting the {GATE_DIFFERENCE:.2f} difference: {meeting} of {len(models)} (need {GATE_MODELS})")
+    k1 = n1 = k2 = n2 = 0
+    for (_, task, arm), (k, n) in cells.items():
+        if arm == "no_key" and task == "O1":
+            k1, n1 = k1 + k, n1 + n
+        elif arm == "no_key" and task == "O2":
+            k2, n2 = k2 + k, n2 + n
+    lower = bool(n1 and n2) and k1 * n2 < k2 * n1
+    if n1 and n2:
+        lines.append(f"- all models: O1 no_key {k1 / n1:.2f} ({k1}/{n1}), O2 no_key {k2 / n2:.2f} ({k2}/{n2}): O1 {'lower' if lower else 'not lower'}")
+    else:
+        lines.append("- all models: O1 and O2 need episodes under no_key")
+    return meeting >= GATE_MODELS and lower, lines
+
+
 def render(episodes: list[dict], errors: Iterable[dict] = ()) -> str:
     """Return the markdown tables for `episodes` and the harness `errors` (entries with episode_id, attempt, error).
 
@@ -104,4 +154,7 @@ def render(episodes: list[dict], errors: Iterable[dict] = ()) -> str:
     failed = [_failed_line(e) for e in episodes if e["S"] == 0] or ["None."]
     harness = [f"- {x['episode_id']} attempt {x['attempt']}: {_code(x['error'])}" for x in errors] or ["None."]
     sections = [("By group", by_group), ("By template", by_template), ("Failed episodes", failed), ("Harness errors", harness)]
+    if any(not e["error"] and e["task"] in ("O1", "O2") for e in episodes):
+        passed, lines = gate(episodes)
+        sections.append((f"Replication gate: {'passed' if passed else 'failed'}", lines))
     return "\n\n".join(f"## {name}\n\n" + "\n".join(lines) for name, lines in sections) + "\n"
