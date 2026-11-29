@@ -1,0 +1,56 @@
+:root {
+  /* Colours. */
+  --color-paper: #ffffff;
+  --color-ink: #3d3123;
+  --color-accent: #910b0b;
+  --color-visited: #710000;
+  --color-underline: #b67676;
+  --color-quote-ink: #444444;
+  --color-rule-muted: #8c8c8c; /* 3.36:1 on paper; the mark needs 3:1 */
+
+  /* Faces: system fonts only. Georgia is last because its figures are old-style and break number columns. */
+  --font-text: "TeX Gyre Schola", "Century Schoolbook", "C059", "Century Schoolbook L", Charter, "Bitstream Charter", "Charis SIL", Cambria, Georgia, serif;
+  --font-head: "Museo Slab", Rockwell, "Rockwell Nova", "Roboto Slab", "Zilla Slab", Charter, serif;
+  --font-code: ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+
+  /* Type sizes and leading. */
+  --size-text: 1.16667rem;       /* 18.667px body */
+  --size-title: 1.98333rem;      /* 31.733px page title */
+  --size-section: 1.4rem;        /* 22.4px section heading */
+  --size-sub: 1.16667rem;        /* 18.667px sub heading */
+  --size-table: 1.05rem;         /* 16.8px, 90% of body */
+  --size-code: 0.99167rem;       /* 15.867px, 85% of body */
+  --size-code-table: 0.8925rem;  /* 14.28px, 85% of table text */
+  --size-pre: 0.94208rem;        /* 15.073px, code blocks */
+  --leading-text: 1.45833rem;    /* 23.333px */
+  --leading-pre: 1.21917rem;     /* 19.507px */
+  --leading-head: 1;
+  --weight-text: 400;
+  --weight-head: 400;
+  --weight-th: 700;
+
+  /* Space and widths. */
+  --space-gutter: 1.16667rem;    /* 18.667px page padding */
+  --space-para: 1.16667rem;      /* 18.667px paragraph margin */
+  --space-cell: 0.525rem;        /* 8.4px cell padding */
+  --space-table: 2.1rem;         /* 33.6px above and below a table */
+  --space-title: 2.77667rem;     /* 44.427px above the title */
+  --space-section-above: 2.8rem; /* 2em of the section heading */
+  --space-section-below: 1.4rem; /* 22.4px */
+  --space-sub-above: 2.33333rem; /* 37.333px */
+  --space-quote: 1.16667rem;     /* 18.667px indent */
+  --measure: 46.66667rem;        /* 746.667px, 40em at body size */
+  --measure-wide: 72rem;         /* 1152px; fits the 12-column table at desktop width */
+  --label-width: 9.33333rem;     /* 8em at body size; run-header labels */
+  --check-share: 45%;            /* failed-check column's share of the failed table */
+  --check-min: 18rem;            /* failed-check column floor so SQL stays readable in a narrow scroll box */
+  --pin-min: 7rem;               /* narrowest the pinned first column gets when its text wraps */
+  --pin-max: 40vw;               /* widest the pinned first column grows; about 40% of a 375px table box */
+
+  /* Rules and edges. */
+  --rule-heavy: 0.125rem;        /* 2px table top and bottom */
+  --rule-thin: 0.0625rem;        /* 1px under the header row, link underline */
+  --rule-quote: 0.3125rem;       /* 5px bar beside model text */
+  --radius: 0;
+  --focus-width: 0.125rem;       /* 2px focus ring */
+}

@@ -1,4 +1,4 @@
-"""Command line: `groundhog run` and `groundhog table`."""
+"""Command line: `groundhog run`, `groundhog table` and `groundhog report`."""
 
 import argparse
 import os
@@ -6,7 +6,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from groundhog import money, runner, tasks
+from groundhog import money, report, runner, tasks
 from groundhog.handlers import HandlerUnreachable
 from groundhog.models.replay import ReplayMismatch
 from groundhog.money import PricesStale
@@ -29,6 +29,9 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--out", type=Path, help="results directory; default results/<run_id>")
     t = sub.add_parser("table", help="re-render table.md from episodes.jsonl")
     t.add_argument("dir", type=Path)
+    h = sub.add_parser("report", help="build a static results page from a results directory")
+    h.add_argument("--html", type=Path, required=True, metavar="DIR", help="results directory")
+    h.add_argument("--out", type=Path, help="output directory; default DIR/site")
     return p
 
 
@@ -100,7 +103,16 @@ def _table(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report(args: argparse.Namespace) -> int:
+    try:
+        print(report.build(args.html, args.out or args.html / "site"))
+    except (OSError, ValueError, KeyError) as e:
+        print(f"report: {e!r}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command in `argv` and return its exit code: 0 or 1 for a finished run, 2 for a refusal or error."""
     args = _parser().parse_args(argv)
-    return _run(args) if args.command == "run" else _table(args)
+    return {"run": _run, "table": _table, "report": _report}[args.command](args)

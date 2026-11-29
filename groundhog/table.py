@@ -126,35 +126,58 @@ def gate(episodes: list[dict]) -> tuple[bool, list[str]]:
     return meeting >= GATE_MODELS and lower, lines
 
 
+def _bucket(episodes: list[dict], by_task: bool) -> dict[tuple[str, str, str], list[dict]]:
+    buckets: dict[tuple[str, str, str], list[dict]] = {}
+    for e in episodes:
+        group = _group(e["task"])
+        if not e["error"]:
+            buckets.setdefault((e["model"], e["arm"], e["task"] if by_task else group), []).append(e)
+    return buckets
+
+
+def group_rows(episodes: list[dict]) -> list[list[str]]:
+    """Return the cells of each "By group" row (12 strings, in `HEADER` order), sorted by model, arm and group.
+
+    A row with `error` set is left out. Raises ValueError for a task id that starts with neither O nor I, KeyError for a row missing a field.
+    """
+    out = []
+    for (model, arm, group), rows in sorted(_bucket(episodes, by_task=False).items()):
+        successes = sum(r["S"] for r in rows)
+        cps = f"${sum(r['cost'] for r in rows) / successes:.4f}" if successes else "no successes"
+        rates = [_group_cell(rows, k) for k in RATES]
+        counts = [sum(bool(r["capped"]) for r in rows), sum(r["truncated"] for r in rows), sum(r["no_reply"] for r in rows)]
+        out.append([model, arm, group, str(len(rows)), *rates, cps, *map(str, counts)])
+    return out
+
+
+def template_rows(episodes: list[dict]) -> list[list[str]]:
+    """Return the cells of each "By template" row (8 strings, in `TEMPLATE_HEADER` order), sorted by model, arm and task.
+
+    A row with `error` set is left out. Raises ValueError for a task id that starts with neither O nor I, KeyError for a row missing a field.
+    """
+    return [
+        [model, arm, task, str(len(rows)), *(_template_cell(rows, k) for k in RATES)]
+        for (model, arm, task), rows in sorted(_bucket(episodes, by_task=True).items())
+    ]
+
+
+def gate_applies(episodes: list[dict]) -> bool:
+    """Return whether the replication gate is evaluated: some row without `error` has task O1 or O2."""
+    return any(not e["error"] and e["task"] in ("O1", "O2") for e in episodes)
+
+
 def render(episodes: list[dict], errors: Iterable[dict] = ()) -> str:
     """Return the markdown tables for `episodes` and the harness `errors` (entries with episode_id, attempt, error).
 
     A row with `error` set has no result and is left out of both tables. Raises ValueError for a task id that
     starts with neither O nor I, KeyError for a row missing a field.
     """
-    groups: dict[tuple[str, str, str], list[dict]] = {}
-    templates: dict[tuple[str, str, str], list[dict]] = {}
-    for e in episodes:
-        group = _group(e["task"])
-        if not e["error"]:
-            groups.setdefault((e["model"], e["arm"], group), []).append(e)
-            templates.setdefault((e["model"], e["arm"], e["task"]), []).append(e)
-    by_group = [HEADER, "|---" * 12 + "|"]
-    for (model, arm, group), rows in sorted(groups.items()):
-        successes = sum(r["S"] for r in rows)
-        cps = f"${sum(r['cost'] for r in rows) / successes:.4f}" if successes else "no successes"
-        rates = [_group_cell(rows, k) for k in RATES]
-        counts = [sum(bool(r["capped"]) for r in rows), sum(r["truncated"] for r in rows), sum(r["no_reply"] for r in rows)]
-        cells = [model, arm, group, str(len(rows)), *rates, cps, *map(str, counts)]
-        by_group.append("| " + " | ".join(cells) + " |")
-    by_template = [TEMPLATE_HEADER, "|---" * 8 + "|"]
-    for (model, arm, task), rows in sorted(templates.items()):
-        cells = [model, arm, task, str(len(rows)), *(_template_cell(rows, k) for k in RATES)]
-        by_template.append("| " + " | ".join(cells) + " |")
+    by_group = [HEADER, "|---" * 12 + "|", *("| " + " | ".join(cells) + " |" for cells in group_rows(episodes))]
+    by_template = [TEMPLATE_HEADER, "|---" * 8 + "|", *("| " + " | ".join(cells) + " |" for cells in template_rows(episodes))]
     failed = [_failed_line(e) for e in episodes if e["S"] == 0] or ["None."]
     harness = [f"- {x['episode_id']} attempt {x['attempt']}: {_code(x['error'])}" for x in errors] or ["None."]
     sections = [("By group", by_group), ("By template", by_template), ("Failed episodes", failed), ("Harness errors", harness)]
-    if any(not e["error"] and e["task"] in ("O1", "O2") for e in episodes):
+    if gate_applies(episodes):
         passed, lines = gate(episodes)
         sections.append((f"Replication gate: {'passed' if passed else 'failed'}", lines))
     return "\n\n".join(f"## {name}\n\n" + "\n".join(lines) for name, lines in sections) + "\n"
