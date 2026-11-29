@@ -7,5 +7,5 @@ RUN uv sync --frozen --no-install-project
 COPY README.md LICENSE ./
 COPY src ./src
 RUN uv sync --frozen
-# ponytail: uid 1000 is the first user on most Linux hosts; another uid needs `--user` on `docker compose run`
+# ponytail: uid 1000 fits the first user on most Linux hosts; pass --user to docker compose run for another uid
 USER app

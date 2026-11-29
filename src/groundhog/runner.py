@@ -233,7 +233,7 @@ def _write_table(out: Path, meta: dict) -> None:
 
 
 class _Plan(NamedTuple):
-    """The resolved run: its id, the model names, the price table and the slots in run order."""
+    """The resolved run: everything `run` needs before it creates anything."""
 
     run_id: str
     names: list[str]

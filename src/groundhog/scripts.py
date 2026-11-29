@@ -1,6 +1,6 @@
 """Scripted policies for outbound and inbound tasks.
 
-An oracle reads back before it acts again; a blind retrier does not.
+An oracle that reads back before it acts again, and a blind retrier.
 """
 
 import json

@@ -33,18 +33,14 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = ["integration: needs the Postgres from `make up`"]
 
 [tool.pyright]
 include = ["src"]
-venvPath = "."
-venv = ".venv"
 
 [tool.ruff]
 line-length = 120
-target-version = "py314"
 extend-exclude = ["*.md"]  # code blocks in the plan documents stay as written
 force-exclude = true
 src = ["src", "tests"]
@@ -60,5 +56,5 @@ ignore = [
 max-complexity = 12
 
 [tool.ruff.lint.per-file-ignores]
-"src/groundhog/report.py" = ["E501"]  # CSS rules carry their reason on the same line; the HTML text and docstrings beside them stay unwrapped
+"src/groundhog/report.py" = ["E501"]  # CSS rules and HTML text carry their reason on one line
 "tests/*" = ["C901"]
