@@ -7,6 +7,7 @@ import traceback
 from pathlib import Path
 
 from groundhog import money, runner, tasks
+from groundhog.handlers import HandlerUnreachable
 from groundhog.models.replay import ReplayMismatch
 from groundhog.money import PricesStale
 from groundhog.record import read_meta, redact
@@ -20,6 +21,7 @@ def _parser() -> argparse.ArgumentParser:
     source = r.add_mutually_exclusive_group(required=True)
     source.add_argument("--replay", type=Path, metavar="DIR", help="replay a recorded run with no model; the recording fixes the grid")
     source.add_argument("--model", action="append", dest="models", metavar="ID", help="model id from prices.toml; repeatable")
+    source.add_argument("--handler-url", metavar="URL", help="deliver the inbound tasks over HTTP to a handler at URL")
     source.add_argument("--script", choices=sorted(runner.SCRIPTS))
     r.add_argument("--arm", default=None, help="comma list of arms, or all")
     r.add_argument("--tasks", default=None, help="comma list of task ids, or all")
@@ -40,8 +42,11 @@ def _run(args: argparse.Namespace) -> int:
                 raise runner.Refused(f"{given[0]} cannot be combined with --replay; the recording fixes the grid")
             cfg = runner.RunConfig(out=out_dir, tasks=[], arms=None, repeats=1, replay=args.replay)
         else:
+            if args.handler_url is not None and args.arm is not None:
+                raise runner.Refused("--arm cannot be combined with --handler-url; the arm is external")
             tasks_arg = "all" if args.tasks is None else args.tasks
-            ids = [t.id for t in tasks.load_all(runner.TASKS_DIR)] if tasks_arg == "all" else tasks_arg.split(",")
+            every = [t.id for t in tasks.load_all(runner.TASKS_DIR) if args.handler_url is None or t.kind == "inbound"]
+            ids = every if tasks_arg == "all" else tasks_arg.split(",")
             cfg = runner.RunConfig(
                 out=out_dir,
                 tasks=ids,
@@ -49,11 +54,14 @@ def _run(args: argparse.Namespace) -> int:
                 repeats=1 if args.repeats is None else args.repeats,
                 models=args.models or [],
                 script=args.script,
+                handler_url=args.handler_url,
             )
+        if args.handler_url is not None:
+            print(f"services: {runner.services_url()}", flush=True)
         out = runner.run(cfg, run_id=run_id)
         table = (out / "table.md").read_text(encoding="utf-8")
         code = runner.exit_code(read_episodes(out))
-    except (runner.Refused, PricesStale) as e:
+    except (runner.Refused, PricesStale, HandlerUnreachable) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     except money.RunStopped as e:

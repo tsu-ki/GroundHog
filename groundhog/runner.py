@@ -12,11 +12,13 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 import httpx
 
-from groundhog import db, money, record, scripts, tasks
-from groundhog.episode import Env, EpisodeResult, run_episode
+from groundhog import db, handlers, money, record, scripts, tasks
+from groundhog.delivery import Delivery, SessionResult
+from groundhog.episode import EXTERNAL, Env, EpisodeResult, run_episode
 from groundhog.loop import llm_policy
 from groundhog.money import EpisodeCapped, RunStopped
 from groundhog.models.anthropic import AnthropicModel
@@ -25,6 +27,7 @@ from groundhog.models.gemini import GeminiModel
 from groundhog.models.openai import OpenAIModel
 from groundhog.models.replay import ReplayMismatch, ReplayModel
 from groundhog.record import Recorder, read_meta, redact
+from groundhog.tools import Tools
 from groundhog.table import read_episodes, render
 
 SPEND_PATH = Path("results/spend.jsonl")
@@ -63,8 +66,11 @@ def _slots(cfg: RunConfig, selected: list[tasks.Task], names: list[str]) -> list
         for name in names
         for task in selected
         for n in (0, 1)
-        for arm in (task.arms if cfg.arms is None else [a for a in cfg.arms if a in task.arms])
-    ]
+        for arm in (
+            [EXTERNAL] if cfg.handler_url is not None
+            else task.arms if cfg.arms is None else [a for a in cfg.arms if a in task.arms]
+        )
+    ]  # fmt: skip
 
 
 class Refused(Exception):
@@ -93,9 +99,14 @@ class RunConfig:
     services: httpx.Client | None = None
 
 
+def services_url() -> str:
+    """Return GROUNDHOG_SERVICES_URL, or http://localhost:8790 when it is not set."""
+    return os.environ.get("GROUNDHOG_SERVICES_URL", "http://localhost:8790")
+
+
 def default_services() -> httpx.Client:
-    """Return a client for the mock services at GROUNDHOG_SERVICES_URL."""
-    return httpx.Client(base_url=os.environ.get("GROUNDHOG_SERVICES_URL", "http://localhost:8790"))
+    """Return a client for the mock services at `services_url()`."""
+    return httpx.Client(base_url=services_url())
 
 
 def new_run_id() -> str:
@@ -107,6 +118,8 @@ def command_line(cfg: RunConfig) -> str:
     """Return the `groundhog run` command that reproduces `cfg`."""
     if cfg.replay is not None:
         return f"groundhog run --replay {cfg.replay} --out {cfg.out}"
+    if cfg.handler_url is not None:
+        return f"groundhog run --handler-url {handlers.recorded_url(cfg.handler_url)} --tasks {','.join(cfg.tasks)} --repeats {cfg.repeats} --out {cfg.out}"
     source = [f"--model {m}" for m in cfg.models] if cfg.models else [f"--script {cfg.script}"]
     arm = "all" if cfg.arms is None else ",".join(cfg.arms)
     return " ".join(["groundhog run", *source, f"--arm {arm}", f"--tasks {','.join(cfg.tasks)}",
@@ -144,7 +157,7 @@ def _load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task
     assert cfg.replay is not None
     _check_out(cfg.out)
     src = cfg.replay
-    for name in ("meta.json", "episodes.jsonl", "transcripts"):
+    for name in ("meta.json", "episodes.jsonl"):
         if not (src / name).exists():
             raise Refused(f"{src} has no {name}")
     if not os.environ.get("GROUNDHOG_RUNNER_TOKEN"):
@@ -153,6 +166,10 @@ def _load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task
         meta = read_meta(src / "meta.json")
     except (OSError, ValueError) as e:
         raise Refused(str(e) if isinstance(e, ValueError) else f"cannot read {src / 'meta.json'}: {e!r}") from e
+    if meta.get("models") == [EXTERNAL]:
+        raise Refused(f"{src} records an external handler run; it has no transcripts and cannot be replayed")
+    if not (src / "transcripts").exists():
+        raise Refused(f"{src} has no transcripts")
     absent = [k for k in ("run_id", "models", "repeats", "prices_checked") if k not in meta]
     if absent:
         raise Refused(f"{src / 'meta.json'} has no {absent[0]}")
@@ -189,18 +206,43 @@ def _load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task
     return rows, meta, known
 
 
+def _check_url(url: str) -> None:
+    """Raise Refused unless `url` is an http or https URL with a host and a valid port. The message never holds the URL."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+        if any(c.isspace() or not c.isprintable() for c in url):
+            reason = "it contains whitespace or a control character"
+        elif parts.scheme not in ("http", "https"):
+            reason = "the scheme must be http or https"
+        elif not parts.hostname:
+            reason = "there is no host"
+        elif port == 0:
+            reason = "the port is 0"
+        else:
+            httpx.URL(url)
+            return
+    except ValueError:
+        reason = "it cannot be parsed"
+    except httpx.InvalidURL:
+        reason = "httpx rejects it"
+    raise Refused(f"handler URL is not valid: {reason}")
+
+
 def _validate(cfg: RunConfig) -> tuple[list[tasks.Task], dict[str, money.Price], str]:
     """Return the selected tasks, the prices of a model run and the price file's date, or raise Refused.
 
     PricesStale propagates for a model run on a stale price file.
     """
     _check_out(cfg.out)
-    if bool(cfg.models) == (cfg.script is not None):
-        raise Refused("give either models or a script, not both and not neither")
+    if bool(cfg.models) + (cfg.script is not None) + (cfg.handler_url is not None) != 1:
+        raise Refused("give exactly one of models, a script or a handler URL")
     if cfg.script is not None and cfg.model_factory is not None:
         raise Refused("model_factory applies to a model run only")
     if cfg.handler_url is not None:
-        raise Refused("--handler-url is not implemented")
+        _check_url(cfg.handler_url)
+        if cfg.arms is not None:
+            raise Refused("arms do not apply to a handler URL; the arm is external")
     if type(cfg.repeats) is not int or cfg.repeats < 1:
         raise Refused(f"repeats must be an int of at least 1, got {cfg.repeats!r}")
     if cfg.script is not None and cfg.script not in SCRIPTS:
@@ -219,6 +261,9 @@ def _validate(cfg: RunConfig) -> tuple[list[tasks.Task], dict[str, money.Price],
         if tid not in known:
             raise Refused(f"no task {tid!r} in {TASKS_DIR}")
     selected = [known[tid] for tid in cfg.tasks]
+    for t in selected:
+        if cfg.handler_url is not None and t.kind != "inbound":
+            raise Refused(f"task {t.id} is outbound; a handler URL runs inbound tasks only")
     for arm in cfg.arms or []:
         if not any(arm in t.arms for t in selected):
             raise Refused(f"none of the selected tasks has arm {arm!r}")
@@ -281,14 +326,16 @@ def _append(path: Path, row: dict) -> None:
         os.fsync(f.fileno())
 
 
-def _attempts(eid: str, play: Callable[[], EpisodeResult], meta: dict, meta_path: Path) -> tuple[EpisodeResult | None, str]:
-    """Run `play` up to MAX_ATTEMPTS times; return its result, or None and the last error text.
+def _attempts(
+    eid: str, play: Callable[[], EpisodeResult], meta: dict, meta_path: Path, limit: int = MAX_ATTEMPTS
+) -> tuple[EpisodeResult | None, str]:
+    """Run `play` up to `limit` times; return its result, or None and the last error text.
 
     Each failed attempt is added to `meta["errors"]` and `meta_path` is rewritten. EpisodeCapped and
     RunStopped propagate.
     """
     last = ""
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    for attempt in range(1, limit + 1):
         try:
             return play(), ""
         except (EpisodeCapped, RunStopped):
@@ -299,6 +346,27 @@ def _attempts(eid: str, play: Callable[[], EpisodeResult], meta: dict, meta_path
             meta_path.write_text(json.dumps(meta, indent=2) + "\n")
             log.warning("episode %s attempt %d failed: %s", eid, attempt, last)
     return None, last
+
+
+def _no_policy(delivery: Delivery, tools: Tools) -> SessionResult:
+    """Stand in for the policy of an external episode, which never runs one."""
+    raise AssertionError("an external episode runs no policy")
+
+
+def _write_summary(out: Path, run_id: str, handler: str) -> None:
+    """Write `summary.json` in `out` from its `episodes.jsonl`: per-task flag means, the rows with S == 0, the exit code.
+
+    Takes the results directory, the run id and the recorded handler URL. Raises OSError or ValueError
+    when `episodes.jsonl` cannot be read, and KeyError for a row missing a field.
+    """
+    rows = read_episodes(out)
+    by_task: dict[str, dict[str, float]] = {}
+    for task in dict.fromkeys(r["task"] for r in rows if not r["error"]):
+        mine = [r for r in rows if r["task"] == task and not r["error"]]
+        by_task[task] = {k: sum(r[k] for r in mine) / len(mine) for k in ("S", "D", "A", "L")}
+    failed = [{k: r[k] for k in ("episode_id", "task", "instance", "S", "D", "A", "L")} for r in rows if r["S"] == 0]
+    summary = {"run_id": run_id, "handler": handler, "episodes": len(rows), "by_task": by_task, "failed": failed, "exit": exit_code(rows)}
+    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
 
 def _write_table(out: Path, meta: dict) -> None:
@@ -315,7 +383,8 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
     An episode whose next call would pass its cap ends as capped and the grid goes on; the cap covers all
     attempts of the episode together, and the row's `cost` is everything spent on it.
     An exception in an episode is run again, up to MAX_ATTEMPTS in all, each error going into `meta.json`;
-    after the last failure the episode gets a row with `error` set.
+    after the last failure the episode gets a row with `error` set. An external episode is run once.
+    An external run also writes `summary.json`, also when it aborts.
     After MAX_FAILED_IN_A_ROW such rows in a row the run writes `table.md` and raises RunAborted.
     RunStopped sets `meta["stopped"]` to the cap, writes `table.md` from the finished episodes and
     propagates; the episode in flight gets no row.
@@ -337,6 +406,9 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
         names, repeats = list(cfg.models), cfg.repeats
         if cfg.script is not None:
             names = [SCRIPTS[cfg.script][1]]
+        if cfg.handler_url is not None:
+            names = [EXTERNAL]
+            handlers.preflight(cfg.handler_url)
         slots = _slots(cfg, selected, names)
     assert run_id is not None
     out = cfg.out
@@ -358,6 +430,8 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
         "prices_checked": checked,
         "errors": list(source.get("errors", [])) if replaying else [],
     }
+    if cfg.handler_url is not None:
+        meta["handler"] = handlers.recorded_url(cfg.handler_url)
     meta_path = out / "meta.json"
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
     episodes_path = out / "episodes.jsonl"
@@ -400,6 +474,9 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
                 complete = _complete(built[name], prices[name], budget, recorder, eid)
                 result = run_episode(inst, arm, llm_policy(complete, task.kind, arm), env, model=name, repeat=repeat)
             return dataclasses.replace(result, cost=budget.episode_spent)
+        if cfg.handler_url is not None:
+            handlers.preflight(cfg.handler_url)
+            return run_episode(inst, arm, _no_policy, env, model=name, repeat=repeat, handler=handlers.http_handler(cfg.handler_url))
         assert make_policy is not None
         return run_episode(inst, arm, make_policy(inst, arm), env, model=name, repeat=repeat)
 
@@ -416,7 +493,8 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
                 else:
                     if budget is not None:
                         budget.start_episode(eid)
-                    result, error = _attempts(eid, lambda: play(name, task, n, arm, repeat, eid, src), meta, meta_path)
+                    result, error = _attempts(eid, lambda: play(name, task, n, arm, repeat, eid, src), meta, meta_path,
+                                              1 if cfg.handler_url is not None else MAX_ATTEMPTS)
                 if result is None:
                     result = EpisodeResult(eid, name, arm, task.id, n, repeat, S=0, D=0, A=0, L=0,
                                            cost=budget.episode_spent if budget else 0.0, capped=False, truncated=0,
@@ -427,6 +505,8 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
             failed_in_a_row = failed_in_a_row + 1 if error else 0
             if failed_in_a_row == MAX_FAILED_IN_A_ROW:
                 _write_table(out, meta)
+                if cfg.handler_url is not None:
+                    _write_summary(out, run_id, meta["handler"])
                 raise RunAborted(error)
     except RunStopped as e:
         meta["stopped"] = e.cap
@@ -434,4 +514,6 @@ def run(cfg: RunConfig, *, run_id: str | None = None) -> Path:
         _write_table(out, meta)
         raise
     _write_table(out, meta)
+    if cfg.handler_url is not None:
+        _write_summary(out, run_id, meta["handler"])
     return out

@@ -15,6 +15,10 @@ from groundhog.tasks import Instance, instruction
 from groundhog.tools import Tools
 
 
+EXTERNAL = "external"
+"""Arm and model name of an episode delivered to an external handler."""
+
+
 @dataclass
 class Env:
     services: httpx.Client
@@ -70,11 +74,15 @@ def run_episode(
     sender to `handler`, or to `policy` when no handler is given.
     An `EpisodeCapped` from the handler ends the episode as capped: S, A and L are 0 and D is as graded.
     The episode database is dropped when the run ends, also when it raises.
-    Raises ValueError for an arm the task does not have and RuntimeError when the
-    services refuse the runner's select. Raises ValueError, before any database, for a
-    `handler` given with an outbound task, which would never call it.
+    The arm EXTERNAL is accepted with a `handler` only.
+    Raises ValueError for an arm the task does not have and RuntimeError when the services refuse the
+    runner's select. Raises ValueError, before any database, for a `handler` given with an outbound
+    task, which would never call it.
     """
-    if arm not in inst.task.arms:
+    if arm == EXTERNAL:
+        if handler is None:
+            raise ValueError(f"arm {EXTERNAL!r} needs a handler")
+    elif arm not in inst.task.arms:
         raise ValueError(f"task {inst.task.id} has no arm {arm!r}")
     if handler is not None and inst.task.kind != "inbound":
         raise ValueError(f"task {inst.task.id} is outbound; a handler would never be called")
