@@ -74,9 +74,16 @@ class Task:
         keys = [e.get("key") for e in self.events]
         if len(set(keys)) != len(keys):
             raise bad("event keys are not unique", keys)
+        if self.kind == "inbound" and not self.deliveries:
+            raise bad("an inbound task needs at least one delivery", self.deliveries)
+        for e in self.events:
+            if not _is_time(e.get("created_s")):
+                raise bad("event created_s must be an int >= 0", e.get("created_s"))
         for d in self.deliveries:
             if d.get("event") not in keys:
                 raise bad("delivery names an unknown event", d.get("event"))
+            if not _is_time(d.get("at_s")):
+                raise bad("delivery at_s must be an int >= 0", d.get("at_s"))
         for f in self.faults:
             if not f.get("tool"):
                 raise bad("fault has no tool", f)
@@ -88,6 +95,10 @@ class Task:
 
 def _is_int(v: object) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _is_time(v: object) -> bool:
+    return _is_int(v) and v >= 0  # pyright: ignore[reportOperatorIssue]
 
 
 @dataclass

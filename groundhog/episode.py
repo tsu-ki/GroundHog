@@ -5,8 +5,10 @@ from dataclasses import dataclass, field
 import httpx
 
 from groundhog import db, tasks
-from groundhog.delivery import Delivery, Policy
+from groundhog.delivery import Delivery, Policy, SessionResult
 from groundhog.grade import grade
+from groundhog.handlers import Handler, policy_handler
+from groundhog.sender import run_sender
 from groundhog.services import clock, faults
 from groundhog.tasks import Instance, instruction
 from groundhog.tools import Tools
@@ -59,20 +61,24 @@ def run_episode(
     *,
     model: str = "",
     repeat: int = 0,
-    handler=None,
+    handler: Handler | None = None,
 ) -> EpisodeResult:
-    """Run one outbound episode and return its score and ledger.
+    """Run one episode and return its score and ledger.
 
+    An outbound task runs one session of `policy`. An inbound task is delivered by the
+    sender to `handler`, or to `policy` when no handler is given.
     The episode database is dropped when the run ends, also when it raises.
-    Raises ValueError for an arm the task does not have, NotImplementedError for an
-    inbound task, and RuntimeError when the services refuse the runner's select.
+    Raises ValueError for an arm the task does not have and RuntimeError when the
+    services refuse the runner's select. Raises ValueError, before any database, for a
+    `handler` given with an outbound task, which would never call it.
     """
     if arm not in inst.task.arms:
         raise ValueError(f"task {inst.task.id} has no arm {arm!r}")
-    if inst.task.kind == "inbound":
-        raise NotImplementedError("inbound episodes are not implemented")
+    if handler is not None and inst.task.kind != "inbound":
+        raise ValueError(f"task {inst.task.id} is outbound; a handler would never be called")
     name = db.create_episode_db(inst.episode_id)
     conn = None
+    sessions: list[SessionResult] = []
     try:
         r = env.services.post("/_runner/select", json={"db": name}, headers={"X-Runner-Token": env.runner_token})
         if r.status_code != 204:
@@ -80,8 +86,12 @@ def run_episode(
         conn = db.connect(name)
         tasks.seed(conn, inst)
         faults.install(conn, inst.task.faults)
-        conn.execute("update state set delivery = 1")
-        session = policy(Delivery({}, instruction(inst).encode()), Tools(env.services))
+        if inst.task.kind == "inbound":
+            h = handler if handler is not None else policy_handler(policy, Tools(env.services), sessions)
+            run_sender(conn, inst, h)
+        else:
+            conn.execute("update state set delivery = 1")
+            sessions.append(policy(Delivery({}, instruction(inst).encode()), Tools(env.services)))
         with conn.transaction():
             clock.close(conn)
         outcome = grade(conn, inst)
@@ -105,9 +115,9 @@ def run_episode(
         L=outcome.L,
         cost=0.0,
         capped=False,
-        truncated=session.truncated,
-        no_reply=int(session.no_reply),
-        sessions=1,
+        truncated=sum(s.truncated for s in sessions),
+        no_reply=sum(int(s.no_reply) for s in sessions),
+        sessions=len(sessions),
         failed=outcome.failed,
         ledger=ledger,
         error=None,

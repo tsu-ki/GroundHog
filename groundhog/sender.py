@@ -1,0 +1,47 @@
+"""At-least-once sender: delivers scheduled events and retries those the handler did not accept."""
+
+import heapq
+import itertools
+import json
+
+import psycopg
+
+from groundhog.delivery import Delivery, reply_for_status
+from groundhog.handlers import Handler
+from groundhog.services import clock
+from groundhog.tasks import Instance, event_body
+
+RETRY_DELAYS_S = [60, 300, 1200]
+
+
+def run_sender(conn: psycopg.Connection, inst: Instance, handler: Handler) -> None:
+    """Deliver every scheduled event, then every retry, in due-time order.
+
+    `conn` must be in autocommit mode. A `retry_later` reply is retried after 60, 300 and 1200 s.
+    Records one `deliveries` row per delivery. An exception from the handler propagates.
+    Raises ValueError, before the row is written, for a status that is not None or an int from 100 to 599.
+    """
+    seq = itertools.count()
+    heap = [(d["at_s"], next(seq), d["event"], 0, "scheduled") for d in inst.task.deliveries]
+    heapq.heapify(heap)
+    while heap:
+        due_s, _, key, attempt, reason = heapq.heappop(heap)
+        with conn.transaction():
+            clock.advance_to(conn, due_s)
+            conn.execute("update state set delivery = delivery + 1")
+        sent_at = clock.now(conn)
+        body = event_body(inst, key)
+        headers = {"Event-Id": body["id"], "Content-Type": "application/json"}
+        status = handler(Delivery(headers, json.dumps(body).encode()))
+        if status is not None and (type(status) is not int or not 100 <= status <= 599):
+            raise ValueError(f"handler returned {status!r} for {body['id']}")
+        reply = reply_for_status(status)
+        conn.execute(
+            "insert into deliveries (event_id, attempt, reason, sent_at, status_code, reply)"
+            " values (%s, %s, %s, %s, %s, %s)",
+            [body["id"], attempt, reason, sent_at, status, reply],
+        )
+        if reply == "retry_later" and attempt < len(RETRY_DELAYS_S):
+            # The delay counts from the handler's answer, so its own tool calls push the retry later.
+            retry_s = clock.now(conn) + RETRY_DELAYS_S[attempt]
+            heapq.heappush(heap, (retry_s, next(seq), key, attempt + 1, "retry"))
