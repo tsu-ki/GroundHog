@@ -3,6 +3,7 @@ sources = [
   "https://platform.claude.com/docs/en/about-claude/pricing",
   "https://developers.openai.com/api/docs/pricing",
   "https://ai.google.dev/gemini-api/docs/pricing",
+  "https://docs.x.ai/developers/pricing",
 ]
 
 [models."claude-haiku-5-5"]
@@ -20,3 +21,10 @@ output_per_mtok = 0.50
 vendor = "google"
 input_per_mtok = 0.30
 output_per_mtok = 2.50
+
+[models."grok-4.3"]
+vendor = "xai"
+input_per_mtok = 1.25
+output_per_mtok = 2.50
+# 200,000 input tokens and above are billed at double, so the quoted rate stops one below
+max_input_tokens = 199999

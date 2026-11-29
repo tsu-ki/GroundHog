@@ -15,7 +15,7 @@ PROJECT_CAP = 100.0  # US$
 RUN_CAP = 20.0  # US$
 EPISODE_CAP = 0.50  # US$
 
-_VENDORS = {"anthropic", "openai", "google"}
+_VENDORS = {"anthropic", "openai", "google", "xai"}
 _MODEL_KEYS = {"vendor", "input_per_mtok", "output_per_mtok", "max_input_tokens"}
 
 
