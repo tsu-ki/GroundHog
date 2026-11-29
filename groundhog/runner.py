@@ -18,13 +18,15 @@ from groundhog.episode import Env, run_episode
 from groundhog.loop import llm_policy
 from groundhog.models.anthropic import AnthropicModel
 from groundhog.models.base import Model, Turn
+from groundhog.models.gemini import GeminiModel
+from groundhog.models.openai import OpenAIModel
 from groundhog.record import Recorder
 from groundhog.table import read_episodes, render
 
 SPEND_PATH = Path("results/spend.jsonl")
 PRICES_PATH = Path("prices.toml")
 TASKS_DIR = Path("tasks")
-ADAPTERS: dict[str, Callable[[str], Model]] = {"anthropic": AnthropicModel}
+ADAPTERS: dict[str, Callable[[str], Model]] = {"anthropic": AnthropicModel, "openai": OpenAIModel, "google": GeminiModel}
 SCRIPTS = {"oracle": (scripts.oracle_script, "oracle_script"), "blind": (scripts.blind_script, "blind_script")}
 
 log = logging.getLogger(__name__)
