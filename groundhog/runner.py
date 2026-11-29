@@ -26,6 +26,7 @@ from groundhog.models.base import Model, Turn
 from groundhog.models.gemini import GeminiModel
 from groundhog.models.openai import OpenAIModel
 from groundhog.models.replay import ReplayMismatch, ReplayModel
+from groundhog.models.xai import XaiModel
 from groundhog.record import Recorder, read_meta, redact
 from groundhog.tools import Tools
 from groundhog.table import read_episodes, render
@@ -33,7 +34,7 @@ from groundhog.table import read_episodes, render
 SPEND_PATH = Path("results/spend.jsonl")
 PRICES_PATH = Path("prices.toml")
 TASKS_DIR = Path("tasks")
-ADAPTERS: dict[str, Callable[[str], Model]] = {"anthropic": AnthropicModel, "openai": OpenAIModel, "google": GeminiModel}
+ADAPTERS: dict[str, Callable[[str], Model]] = {"anthropic": AnthropicModel, "openai": OpenAIModel, "google": GeminiModel, "xai": XaiModel}
 SCRIPTS = {"oracle": (scripts.oracle_script, "oracle_script"), "blind": (scripts.blind_script, "blind_script")}
 
 MAX_ATTEMPTS = 3
