@@ -15,6 +15,7 @@ run:
 	docker compose run --rm runner groundhog run --model claude-haiku-5-5 --model grok-4.3 --model gemini-3.5-flash-lite --tasks all --repeats 5; test $$? -le 1
 
 demo:
+	@test -s results/PUBLISHED || { echo "demo: results/PUBLISHED is missing; write the id of the run to replay into it" >&2; exit 2; }
 	rm -rf build/demo
 	mkdir -p build
 	docker compose up -d --wait db services
