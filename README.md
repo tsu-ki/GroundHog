@@ -1,4 +1,4 @@
-# groundhog
+# GroundHog
 
 Payment providers deliver webhooks at least once. The same event comes twice, a "paid" event arrives after the refund, and one payment shows up as two events with different ids. Ordinary handlers survive this with a unique constraint and a lookup. What happens when the handler is an LLM agent that wakes up for each delivery with no memory of the last one?
 
