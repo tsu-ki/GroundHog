@@ -12,13 +12,7 @@ test-unit:
 	uv run pytest -q -m "not integration"
 
 run:
-	@echo "not implemented"; exit 1
-
-check:
-	uv run ruff format --check . && uv run ruff check . && uv run pyright
-
-format:
-	uv run ruff format . && uv run ruff check --fix .
+	docker compose run --rm runner groundhog run --model claude-haiku-5-5 --model grok-4.3 --model gemini-3.5-flash-lite --tasks all --repeats 5; test $$? -le 1
 
 demo:
 	rm -rf build/demo
@@ -26,3 +20,9 @@ demo:
 	docker compose up -d --wait db services
 	docker compose run --rm runner groundhog run --replay results/$$(cat results/PUBLISHED) --out build/demo; test $$? -le 1
 	cmp build/demo/table.md results/$$(cat results/PUBLISHED)/table.md
+
+check:
+	uv run ruff format --check . && uv run ruff check . && uv run pyright
+
+format:
+	uv run ruff format . && uv run ruff check --fix .
