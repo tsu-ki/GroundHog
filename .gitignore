@@ -8,3 +8,5 @@ __pycache__/
 build/
 .ruff_cache/
 dist/
+node_modules/
+.astro/
