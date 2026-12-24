@@ -21,3 +21,4 @@ jobs:
           version: "0.11.28"
       - run: uv sync --locked
       - run: make check
+      - run: make demo
