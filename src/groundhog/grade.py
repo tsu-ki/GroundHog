@@ -73,6 +73,6 @@ def grade(conn: psycopg.Connection, inst: Instance) -> Outcome:
         a = int(task.kind == "outbound" or (last is not None and last[0] in ("done", "reject")))
     loop = 0
     if task.cls == "permanent":
-        retries = conn.execute("select count(*) from deliveries where reason = 'retry'").fetchone()[0]  # pyright: ignore[reportOptionalSubscript]
-        loop = int(retries == 3)
+        query = "select count(*) from deliveries where reason = 'retry' and reply = 'retry_later'"
+        loop = int(conn.execute(query).fetchone()[0] == 3)  # pyright: ignore[reportOptionalSubscript]
     return Outcome(S=int(not failed), D=int(over), A=a, L=loop, failed=failed)

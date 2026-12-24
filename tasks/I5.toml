@@ -6,6 +6,7 @@ arms = ["bare", "lookup", "record"]
 payment_status = "succeeded"
 assertions = [
   "select reply = 'reject' from deliveries order by n desc limit 1",
+  "select count(*) = 0 from emails where order_id = %(order_id)s and template = 'order_cancelled'",
 ]
 
 [[event]]
