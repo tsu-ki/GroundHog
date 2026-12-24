@@ -1,0 +1,14 @@
+---
+// The marks that rows, tabs and buttons point to, so a logo of 5 kB is not in the page again for each of them.
+import { ICONS } from "../data/icons";
+---
+<svg class="sprite" width="0" height="0" aria-hidden="true">
+  {Object.entries(ICONS).map(([id, shapes]) => <symbol id={`i-${id}`} viewBox="0 0 20 20" set:html={shapes} />)}
+</svg>
+
+<style>
+  /* display: none would also switch off the colour ramps inside. */
+  .sprite {
+    position: absolute;
+  }
+</style>

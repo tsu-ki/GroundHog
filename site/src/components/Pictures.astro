@@ -1,0 +1,430 @@
+---
+// What the reference script does in each test, drawn from its recording. All ten pictures are in the page. In the browser one
+// shows at a time, is drawn step by step and gives way to the next, in a loop.
+import { nb } from "../data/format";
+import { PICTURES, TESTS } from "../data/results";
+import { HINT } from "../scripts/replay";
+
+interface Step {
+  at?: number;
+  name: string;
+  /** An event comes in, a call goes out to the shop, a reply goes back. */
+  way: "in" | "out" | "back";
+  chip?: string;
+  /** Whether the chip is something the test does to the handler. */
+  bad?: boolean;
+  /** The write that this step brings into the database, or one that the test holds back. */
+  write?: "lands" | "held";
+  /** What the square shows, in words. */
+  note?: string;
+}
+
+const EVENT = { "payment.received": "Payment received", "payment.confirmed": "Payment confirmed", "payment.refunded": "Payment refunded" };
+const DOES = { get_order: "Read the order", fulfil_order: "Ship the order", cancel_order: "Cancel the order", list_charges: "Read the charges" };
+const DONE = { fulfil_order: "shipped", cancel_order: "cancelled", send_email: "sent", create_charge: "charged" };
+const SEEN = { "": "not shipped", fulfilment: "shipped", "fulfilment,email": "all done", cancellation: "cancelled" };
+const REPLY = { done: "Done", retry_later: "Try again later", reject: "Reject" };
+const TWIST = { I1: "again", I2: "same payment", I3: "too late" };
+const WRITE = { charge: "one charge", fulfilment: "one shipment", cancellation: "one cancellation", email: "one email" };
+
+/** The words for `key`. Stops the build when a recording has something this file has no words for. */
+function word(words: Record<string, string>, key: string): string {
+  if (!(key in words)) throw new Error(`Pictures.astro has no words for "${key}"`);
+  return words[key];
+}
+
+const pictures = TESTS.map((test) => {
+  const { sessions, writes } = PICTURES.find((p) => p.task === test.id)!;
+  const inbound = sessions[0].event !== null;
+  const mail = inbound ? "email" : "receipt";
+  let charged = false;
+
+  const steps = sessions.flatMap((s, i): Step[] => {
+    const wanted = i > 0 && sessions[i - 1].reply === "retry_later";
+    const chip = wanted ? "again" : i ? word(TWIST, test.id) : undefined;
+    const calls = s.calls.map(([at, tool, status, seen]): Step => {
+      const own = writes.find((w) => w[2] === at);
+      const lands = writes.some((w) => w[0] === at);
+      const bad = status >= 400;
+      const name =
+        tool === "create_charge" ? (charged ? "Charge, same key" : "Charge with a key") : tool === "send_email" ? `Email the ${inbound ? "customer" : mail}` : word(DOES, tool);
+      charged ||= tool === "create_charge";
+      const found = tool === "list_charges" ? (seen!.length ? `${seen!.length} charge${seen!.length > 1 ? "s" : ""}` : "none there") : seen && word(SEEN, seen.join());
+      return {
+        at,
+        name,
+        way: "out",
+        chip: bad ? (status === 504 ? "timeout" : String(status)) : (found ?? word(DONE, tool)),
+        bad,
+        write: lands ? "lands" : own && "held",
+        note: !bad ? undefined : lands ? "It goes through all the same." : own ? "It is held back." : "Nothing is written.",
+      };
+    });
+    return [
+      { at: s.at, name: s.event ? word(EVENT, s.event) : "Charge this invoice", way: "in", chip, bad: !wanted },
+      ...calls,
+      { name: word(REPLY, s.reply), way: "back" },
+    ];
+  });
+
+  const kinds = writes.map((w) => w[1]);
+  if (new Set(kinds).size !== kinds.length) throw new Error(`${test.id}: the reference script did something twice`);
+  const made = kinds.map((k) => word(WRITE, k).replace("email", mail));
+  if (inbound && !kinds.includes("fulfilment")) made.push("nothing shipped");
+  const end = `${made.join(" and ")}.`;
+  return { test, steps, from: inbound ? "Provider" : "You", end: end[0].toUpperCase() + end.slice(1) };
+});
+---
+<div class="card pictures" data-pictures>
+  <fieldset>
+    <legend class="sr">The test in the picture</legend>
+    <div class="segments">
+      {pictures.map(({ test }, i) => (
+        <label class:list={["segment", { active: i === 0 }]}>
+          <input class="sr" type="radio" name="picture" checked={i === 0} autocomplete="off" />
+          <span class="label">{test.name}</span>
+          <span class="caption">{test.id}</span>
+        </label>
+      ))}
+    </div>
+    <Fragment set:html={HINT} />
+  </fieldset>
+  <div class="scenes">
+    {pictures.map(({ test, steps, from, end }, i) => (
+      <section class="scene" data-scene data-off={i > 0 || undefined}>
+        <h5>{test.name} <span>{test.id}</span></h5>
+        <p>{nb(test.what)}</p>
+        <div class="ends" aria-hidden="true"><b>{from}</b><b>Handler</b><b>Shop</b></div>
+        <ol>
+          {steps.map((s, n) => (
+            <li class:list={["step", s.way]} style={`--i:${n}`} data-step>
+              <span class="at">{s.at === undefined ? "" : `${s.at} s`}</span>
+              <span class="name">{s.name}</span>
+              <span class="way">
+                <i class="arrow"></i>
+                {s.chip && <span class:list={["chip", { bad: s.bad }]}>{s.chip}</span>}
+                {s.write && <i class:list={["sq", s.write]}></i>}
+              </span>
+              {s.note && <span class="sr">{s.note}</span>}
+            </li>
+          ))}
+        </ol>
+        <p class="end" style={`--i:${steps.length}`} data-step><b>{end}</b> {nb(test.why)}</p>
+      </section>
+    ))}
+  </div>
+</div>
+
+<script>
+  import { byKey, calm, live, marker } from "../scripts/motion";
+
+  const STEP = 700; // ms from one step to the next
+  const STAND = 5500; // ms a finished picture stays, long enough for its last sentence
+
+  const root = document.querySelector<HTMLElement>("[data-pictures]")!;
+  const scenes = [...root.querySelectorAll<HTMLElement>("[data-scene]")].map((el) => ({ el, steps: [...el.querySelectorAll("[data-step]")] }));
+  const inputs = [...root.querySelectorAll<HTMLInputElement>("input")];
+  const mark = marker(root.querySelector(".segments")!);
+  let at = 0; // the test that shows
+  let now = 0; // ms since its picture began
+
+  const length = () => scenes[at].steps.length * STEP;
+  const paint = () => scenes[at].steps.forEach((step, i) => step.toggleAttribute("data-wait", i * STEP > now));
+
+  /** Shows test `next` from its first step, or with `drawn` its whole picture, the steps shortly after each other. */
+  function show(next: number, drawn: boolean, slide = true) {
+    at = next;
+    now = 0;
+    root.toggleAttribute("data-drawn", drawn);
+    inputs[at].checked = true;
+    inputs.forEach((input, i) => input.parentElement!.classList.toggle("active", i === at));
+    mark(inputs[at].parentElement!, slide);
+    scenes.forEach(({ el }, i) => el.toggleAttribute("data-off", i !== at));
+    paint();
+    if (!drawn) return;
+    void root.offsetWidth; // applies the empty picture first
+    now = length();
+    paint();
+  }
+
+  show(0, calm.matches, false);
+  calm.addEventListener("change", () => calm.matches && show(at, true, false));
+  live(root, (dt) => {
+    now += dt;
+    if (now < length() + STAND) paint();
+    else show((at + 1) % scenes.length, false);
+  });
+  root.addEventListener("change", (e) => show(inputs.indexOf(e.target as HTMLInputElement), true, !byKey));
+</script>
+
+<style>
+  .pictures {
+    --time: 42px; /* the column with the seconds */
+    --half: 5px; /* of a square, which stands on the shop's line */
+    margin: 8px 0 32px;
+    padding: 24px;
+  }
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .segments {
+    margin-bottom: 12px;
+  }
+  .pictures :global(.segment) {
+    flex-direction: row;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  .scenes {
+    display: grid;
+    gap: 48px;
+  }
+  .scene {
+    --delay: 0s;
+    display: flex;
+    flex-direction: column;
+  }
+  h5 {
+    margin: 0 0 2px;
+    font: 600 20px/28px var(--font-sans);
+  }
+  h5 span {
+    font-weight: 400;
+    color: var(--color-text-muted);
+  }
+  .scene p {
+    margin: 0;
+    font: 400 16px/24px var(--font-sans);
+  }
+  .scene .end {
+    margin-top: 12px;
+    color: var(--color-text-muted);
+  }
+  .end b {
+    font-weight: 600;
+    color: var(--color-text);
+  }
+  .ends {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    margin: 16px 0 4px var(--time);
+    font: 600 13px/20px var(--font-sans);
+  }
+  .ends b:last-child {
+    text-align: right;
+  }
+
+  /* Three lines from top to bottom: who sends the event, the handler, the shop. A short story spreads over their length. */
+  ol {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+  }
+  ol::before {
+    content: "";
+    position: absolute;
+    inset: 0 var(--half) 0 var(--time);
+    border: solid var(--color-hairline);
+    border-width: 0 1px;
+    background: linear-gradient(var(--color-hairline) 0 0) 50% 0 / 1px 100% no-repeat;
+  }
+  /* The arrow is on one side of the handler and its name on the other. */
+  .step {
+    position: relative;
+    display: grid;
+    flex: 1;
+    grid-template-columns: var(--time) 1fr 1fr;
+    align-items: center;
+    min-height: 28px;
+    padding-right: var(--half);
+  }
+  .in:not(:first-child) {
+    margin-top: 10px;
+  }
+  .step > * {
+    grid-row: 1;
+  }
+  .at {
+    font: 400 13px/18px var(--font-sans);
+    font-feature-settings: "tnum";
+    white-space: nowrap;
+    color: var(--color-text-muted);
+  }
+  .name {
+    grid-column: 3;
+    padding: 3px 12px;
+    font: 500 14px/18px var(--font-sans);
+  }
+  .out .name {
+    grid-column: 2;
+    text-align: right;
+  }
+  .way {
+    grid-column: 2;
+    align-self: stretch;
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+  .out .way {
+    grid-column: 3;
+  }
+  .arrow {
+    position: absolute;
+    inset: calc(50% - 4px) 1px auto;
+    height: 8px;
+    color: var(--color-ash);
+    background: linear-gradient(currentColor 0 0) 0 50% / 100% 1.5px no-repeat;
+    clip-path: inset(0);
+  }
+  .arrow::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    border: 4px solid transparent;
+    border-width: 4px 0 4px 7px;
+    border-left-color: currentColor;
+  }
+  .back .arrow {
+    scale: -1 1;
+  }
+  .way:has(.sq) .arrow {
+    right: calc(var(--half) + 2px);
+  }
+  .chip {
+    position: relative;
+    padding: 1px 7px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-chip);
+    background: var(--color-bar);
+    box-shadow: 0 0 0 3px var(--color-surface);
+    font: 500 12px/16px var(--font-sans);
+    text-align: center;
+  }
+  .chip.bad {
+    border-color: var(--color-signal);
+    background: color-mix(in srgb, var(--color-signal) 8%, var(--color-surface));
+  }
+  .sq {
+    position: absolute;
+    right: calc(-1 * var(--half));
+    width: calc(2 * var(--half));
+    height: calc(2 * var(--half));
+    background: var(--color-text);
+  }
+  .sq.held {
+    background: var(--color-surface);
+    box-shadow: inset 0 0 0 2px var(--color-ash);
+  }
+
+  /* With the script the pictures lie on each other and one shows, so the box keeps the height of the tallest. The others
+     are only transparent: a screen reader can read all ten whatever the loop does. */
+  @media screen {
+    :global(.js) .pictures {
+      display: grid;
+      grid-template-columns: 148px minmax(0, 1fr);
+      gap: 28px;
+    }
+    :global(.js) .scene {
+      grid-area: 1 / 1;
+      transition: opacity var(--t-small) ease var(--t-quick); /* once the last one has gone */
+    }
+    :global(.js) .scene[data-off] {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--t-quick) ease;
+    }
+    /* A step comes in the order of its story: the arrow leaves, arrives, and has its effect. */
+    :is(.at, .name, .end) {
+      transition: opacity var(--t-small) ease var(--delay);
+    }
+    .arrow {
+      transition: clip-path var(--t-rows) var(--ease) var(--delay);
+    }
+    .chip,
+    .sq {
+      transition: opacity var(--t-quick) ease calc(var(--delay) + var(--t-small)), scale var(--t-quick) var(--ease) calc(var(--delay) + var(--t-small));
+    }
+    [data-drawn] [data-step] {
+      --delay: calc(var(--i) * var(--step));
+    }
+    [data-wait] :is(.at, .name, .arrow, .chip, .sq),
+    .end[data-wait] {
+      opacity: 0;
+      transition: none;
+    }
+    [data-wait] .arrow {
+      opacity: 1;
+      clip-path: inset(0 100% 0 0);
+    }
+    [data-wait] :is(.chip, .sq) {
+      scale: 0.8;
+    }
+  }
+  @media print {
+    fieldset {
+      display: none;
+    }
+    .scene {
+      break-inside: avoid;
+    }
+  }
+  @media (max-width: 720px) {
+    .pictures {
+      padding: 16px;
+    }
+    .segments {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 2px;
+    }
+    .pictures :global(.segment) {
+      flex-direction: column;
+      justify-content: center;
+      padding: 8px 0;
+    }
+    .pictures :global(.label) {
+      max-width: min-content;
+      font-size: 13px;
+      line-height: 16px;
+    }
+    .name {
+      padding-inline: 10px;
+      font-size: 13px;
+    }
+  }
+  @media (max-width: 360px) {
+    .pictures :global(.label) {
+      font-size: 12px;
+    }
+    .ends {
+      font-size: 12px;
+    }
+  }
+  @media screen and (max-width: 720px) {
+    :global(.js) .pictures {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chip,
+    .sq {
+      transition: none;
+    }
+  }
+  @media (forced-colors: active) {
+    ol::before,
+    .arrow {
+      forced-color-adjust: none;
+    }
+  }
+</style>
