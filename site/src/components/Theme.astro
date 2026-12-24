@@ -1,0 +1,124 @@
+---
+// Light or dark. The page follows the system until someone chooses, and again when the choice matches the system.
+// The circle that opens from the button follows BoardUI's theme switch (MIT), see ../../THIRD_PARTY.md.
+---
+<button class="theme" type="button" data-theme-switch aria-label="Dark mode" aria-pressed="false">
+  <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+    <mask id="moon"><rect width="24" height="24" fill="#fff" /><circle class="bite" r="6.5" fill="#000" /></mask>
+    <circle class="disc" cx="12" cy="12" fill="currentColor" mask="url(#moon)" />
+    <path class="rays" d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </svg>
+</button>
+
+<script>
+  import { calm, ms, token } from "../scripts/motion";
+  import { isDark, system } from "../scripts/theme";
+
+  const button = document.querySelector<HTMLButtonElement>("[data-theme-switch]")!;
+  const root = document.documentElement;
+  const bars = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+  const own = bars.map((bar) => bar.content); // light, dark
+
+  function paint() {
+    button.ariaPressed = String(isDark());
+    // With a choice both bars take its colour, because each of them follows the system.
+    bars.forEach((bar, i) => (bar.content = own[root.dataset.theme ? Number(isDark()) : i]));
+    dispatchEvent(new Event("theme"));
+  }
+  function choose(dark: boolean) {
+    const choice = dark ? "dark" : "light";
+    const follows = dark === system.matches;
+    if (follows) delete root.dataset.theme;
+    else root.dataset.theme = choice;
+    try {
+      if (follows) localStorage.removeItem("theme");
+      else localStorage.setItem("theme", choice);
+    } catch {} // private windows may refuse; the choice then lasts until the page is closed
+    paint();
+  }
+
+  button.addEventListener("keydown", (e) => e.repeat && e.preventDefault()); // a held Enter key would make the page flash
+
+  let change: ViewTransition | undefined;
+  button.addEventListener("click", async (e) => {
+    const dark = !isDark();
+    change?.skipTransition(); // a second click does not wait for the first
+    // No circle for a key press, which has no detail.
+    if (!e.detail || calm.matches || !document.startViewTransition) return choose(dark);
+    const { left, top, width, height } = button.getBoundingClientRect();
+    const [x, y] = [left + width / 2, top + height / 2];
+    const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    change = document.startViewTransition(() => choose(dark));
+    try {
+      await change.ready;
+      root.animate(
+        { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] },
+        { duration: ms("--t-long"), easing: token("--ease"), pseudoElement: "::view-transition-new(root)" },
+      );
+    } catch {} // the browser skipped the circle; the theme has changed all the same
+  });
+  // While the circle opens it covers the page, so a press lands on the root. It ends the circle and goes where it was meant.
+  root.addEventListener("click", (e) => {
+    if (e.target !== root) return;
+    change?.skipTransition();
+    document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("a, button, summary, label")?.click();
+  });
+  system.addEventListener("change", paint);
+  addEventListener("storage", (e) => {
+    if (e.key === "theme") choose(e.newValue ? e.newValue === "dark" : system.matches);
+  });
+  paint();
+</script>
+
+<style>
+  .theme {
+    display: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-mark);
+    background: transparent;
+    color: var(--color-text);
+    cursor: pointer;
+    transition: transform var(--t-quick) var(--ease), background-color var(--t-quick) ease;
+  }
+  .theme:active {
+    transform: scale(var(--press));
+  }
+  :global(.js) .theme {
+    display: grid;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .theme:hover {
+      background: var(--color-hover);
+    }
+  }
+  /* A sun that a second circle bites into a moon, while its rays turn and shrink until the moon covers them. */
+  .disc {
+    r: 5px;
+    transition: r var(--t-rows) var(--ease);
+  }
+  .bite {
+    cx: 30px;
+    cy: -6px;
+    transition: cx var(--t-rows) var(--ease), cy var(--t-rows) var(--ease);
+  }
+  .rays {
+    transform-origin: 12px 12px;
+    transition: opacity var(--t-small) ease, rotate var(--t-rows) var(--ease), scale var(--t-rows) var(--ease);
+  }
+  [aria-pressed="true"] .disc {
+    r: 8.5px;
+  }
+  [aria-pressed="true"] .bite {
+    cx: 17.5px;
+    cy: 6.5px;
+  }
+  [aria-pressed="true"] .rays {
+    opacity: 0;
+    rotate: 90deg;
+    scale: 0.4;
+  }
+</style>

@@ -1,0 +1,10 @@
+---
+// A command with a button that copies it.
+import { copyButton } from "../data/marks";
+
+interface Props {
+  text: string;
+}
+const { text } = Astro.props;
+---
+<span class="cmd"><code class="code">{text}</code><Fragment set:html={copyButton(text)} /></span>
