@@ -1,10 +1,17 @@
 export GROUNDHOG_RUNNER_TOKEN := $(shell python3 -c 'import secrets;print(secrets.token_hex(16))')
 export GROUNDHOG_GIT_COMMIT := $(shell git rev-parse HEAD 2>/dev/null)
+# The images hold a copy of src/, so every target that runs it builds them first.
+UP := docker compose up -d --build --wait db services
+# On Linux the container can write to build/ and results/ only as the user who owns them.
+RUNNER := docker compose run --rm --build --user $(shell id -u) runner
+# Set these on the command line to run other models or tasks: make run MODELS="a b" TASKS=O1,O2
+MODELS := claude-haiku-5-5 grok-4.3 gemini-3.5-flash-lite
+TASKS := all
 
-.PHONY: up test test-unit run demo check format
+.PHONY: up test test-unit run demo replay check format
 
 up:
-	docker compose up -d --wait db services
+	$(UP)
 
 test:
 	docker compose up -d --wait db && uv run pytest -q
@@ -14,23 +21,24 @@ test-unit:
 
 run:
 	mkdir -p build results
-	docker compose run --rm runner groundhog run --model claude-haiku-5-5 --model grok-4.3 --model gemini-3.5-flash-lite --tasks all --repeats 5; test $$? -le 1
+	$(RUNNER) groundhog run $(addprefix --model ,$(MODELS)) --tasks $(TASKS) --repeats 5; test $$? -le 1
 
 demo:
 	rm -rf build/demo
 	mkdir -p build results
-	docker compose up -d --wait db services
-	@if [ -s results/PUBLISHED ]; then \
-		run=results/$$(cat results/PUBLISHED); \
-		echo "replaying $$run"; \
-		docker compose run --rm runner groundhog run --replay $$run --out build/demo; \
-		test $$? -le 1 && cmp build/demo/table.md $$run/table.md && echo "demo: table matches $$run"; \
-	else \
-		echo "no recorded run: running the oracle script over every task"; \
-		docker compose run --rm runner groundhog run --script oracle --out build/demo; \
-		test $$? -le 1 && sed -E 's/[0-9a-f]{12}/<episode>/g' build/demo/table.md | cmp - examples/oracle-table.md \
-			&& echo "demo: table matches examples/oracle-table.md"; \
-	fi
+	$(UP)
+	$(RUNNER) groundhog run --script oracle --out build/demo; test $$? -le 1
+	sed -E 's/[0-9a-f]{12}/<episode>/g' build/demo/table.md | diff - examples/oracle-table.md
+	@echo "demo: table matches examples/oracle-table.md"
+
+replay:
+	@test -s results/PUBLISHED || { echo "replay: results/PUBLISHED is missing; write the id of the run to replay into it" >&2; exit 2; }
+	rm -rf build/replay
+	mkdir -p build
+	$(UP)
+	$(RUNNER) groundhog run --replay results/$$(cat results/PUBLISHED) --out build/replay; test $$? -le 1
+	cmp build/replay/table.md results/$$(cat results/PUBLISHED)/table.md
+	@echo "replay: table matches results/$$(cat results/PUBLISHED)"
 
 check:
 	uv run ruff format --check . && uv run ruff check . && uv run pyright
