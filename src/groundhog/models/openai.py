@@ -55,7 +55,8 @@ def to_request(system: str, messages: list[dict], tools: list[dict], max_tokens:
     }
 
 
-def _parse_args(arguments: str) -> dict | None:
+def parse_args(arguments: str) -> dict | None:
+    """Return a tool call's arguments as a dict, or None when they are not a JSON object."""
     try:
         parsed = json.loads(arguments)
     except ValueError:
@@ -77,7 +78,7 @@ def from_response(resp: dict) -> Turn:
         if part["type"] == "output_text"
     )
     calls = [
-        ToolCall(item["call_id"], item["name"], _parse_args(item["arguments"]), item["arguments"])
+        ToolCall(item["call_id"], item["name"], parse_args(item["arguments"]), item["arguments"])
         for item in output
         if item["type"] == "function_call"
     ]
