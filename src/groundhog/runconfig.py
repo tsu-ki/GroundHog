@@ -4,6 +4,7 @@ import math
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -14,6 +15,10 @@ from groundhog import money, scripts, tasks
 from groundhog.episode import EXTERNAL
 from groundhog.models.anthropic import AnthropicModel
 from groundhog.models.base import Model
+from groundhog.models.chat import VENDORS as CHAT_VENDORS
+from groundhog.models.chat import ChatModel
+from groundhog.models.cli import COMMANDS as CLI_VENDORS
+from groundhog.models.cli import CliModel
 from groundhog.models.gemini import GeminiModel
 from groundhog.models.openai import OpenAIModel
 from groundhog.models.xai import XaiModel
@@ -27,7 +32,19 @@ ADAPTERS: dict[str, Callable[[str], Model]] = {
     "openai": OpenAIModel,
     "google": GeminiModel,
     "xai": XaiModel,
+    **{vendor: partial(ChatModel, vendor) for vendor in CHAT_VENDORS},
+    **{vendor: partial(CliModel, vendor) for vendor in CLI_VENDORS},
 }
+
+
+def adapter(name: str, price: money.Price) -> Model:
+    """Build the adapter for the model `name`. On OpenRouter it accepts only providers within `price`."""
+    if price.vendor == "openrouter":
+        # The providers of one model differ in price, and the budget counts with the listed one.
+        return ChatModel(price.vendor, name, (price.input_per_mtok, price.output_per_mtok))
+    return ADAPTERS[price.vendor](name)
+
+
 SCRIPTS = {"oracle": (scripts.oracle_script, "oracle_script"), "blind": (scripts.blind_script, "blind_script")}
 _ROW_KEYS = ("episode_id", "model", "arm", "task", "instance", "repeat", "capped", "error", "cost")
 
