@@ -1,0 +1,846 @@
+---
+// A recorded run, step by step, beside the rows it leaves in the shop's database. The finished run is in the page; the
+// script plays it in a loop.
+import { mark } from "../data/marks";
+import { CLAUDE, MODELS, REPLAYS, handler, test } from "../data/results";
+import { nb } from "../data/format";
+import { headline, render, type Shown } from "../scripts/replay";
+
+const runs: Shown[] = REPLAYS.map((r) => {
+  const { name, short, icon } = handler(r.handler);
+  return { ...r, name, short, icon, test: test(r.task).name, what: test(r.task).what };
+});
+const first = runs.find((r) => r.handler === CLAUDE && r.ending === "extra")!;
+
+const choices = [
+  { name: "task", legend: "Test", options: (["O2", "O1"] as const).map((id) => ({ value: id, label: test(id).name })) },
+  { name: "arm", legend: "Idempotency key", options: [{ value: "no_key", label: "No key" }, { value: "key", label: "Key offered" }] },
+] as const;
+---
+<section id="replay" class="section">
+  <div class="wrap">
+    <h2 class="section-title" data-grow>Replay</h2>
+
+    <form class="choices" data-choices>
+      <div class="choice">
+        <span id="choice-handler">Model</span>
+        <label class="select">
+          <span data-mark set:html={mark(first.icon)} />
+          <span data-value aria-hidden="true">{first.short}</span>
+          <select name="handler" data-model aria-labelledby="choice-handler" autocomplete="off">
+            {MODELS.map((h) => <option value={h.id} selected={h.id === first.handler}>{h.short}</option>)}
+          </select>
+          <svg class="arrow" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+        </label>
+      </div>
+      {choices.map((c) => (
+        <div class="choice" role="radiogroup" aria-labelledby={`choice-${c.name}`}>
+          <span id={`choice-${c.name}`}>{c.legend}</span>
+          <div class="segments">
+            {c.options.map((o) => (
+              <label class:list={["segment", { active: first[c.name] === o.value }]}>
+                <input class="sr" type="radio" name={c.name} value={o.value} checked={first[c.name] === o.value} autocomplete="off" />
+                <span class="label">{o.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      ))}
+    </form>
+    <p class="small about">An idempotency key names a request, so sending it again charges only once. The model decides whether to use the one it is offered.</p>
+
+    <article class="card" id="replay-run" data-player>
+      <h3 class="chart-title" tabindex="-1" data-title>{headline(first)}</h3>
+      <div class="player">
+        <button class="btn step" type="button" data-by="-1" aria-label="Previous step"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg></button>
+        <button class="btn step" type="button" data-by="1" aria-label="Next step"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg></button>
+        <div class="track" dir="ltr">
+          <div class="ticks" data-ticks></div>
+          <input type="range" min="0" value="0" step="1" data-seek aria-label="Position in the run" />
+        </div>
+        <p class="clock"><b data-clock>{first.writes.at(-1)!.landed} s</b> <span>shop’s clock</span></p>
+      </div>
+      <div class="stage" data-stage set:html={render(first, runs)} />
+    </article>
+    <p class="small source">Nothing here is made up: each request, answer and sentence is from a recorded run. Time is virtual, and every service call takes {nb("5 s")}. The logos belong to the makers of the models and only name them.</p>
+  </div>
+  <script is:inline type="application/json" data-runs set:html={JSON.stringify({ first: first.episode, runs }).replaceAll("<", "\\u003c")} />
+</section>
+
+<script>
+  import { mark } from "../data/marks";
+  import { byKey, calm, live, marker, say } from "../scripts/motion";
+  import { plan, state, stops, type Plan } from "../scripts/playback";
+  import { fate, gist, headline, owed, render, type Shown } from "../scripts/replay";
+
+  const STAND = 6000; // ms a finished run stays, long enough for its verdict and the button under it
+
+  const root = document.querySelector<HTMLElement>("#replay")!;
+  const get = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
+  const { first, runs } = JSON.parse(get("runs").textContent!) as { first: string; runs: Shown[] };
+  const [player, stage, seek, clock, ticks] = [get("player"), get("stage"), get<HTMLInputElement>("seek"), get("clock"), get("ticks")];
+  const lists = [...get("choices").querySelectorAll<HTMLElement>(".segments")].map((el) => ({ el, slideTo: marker(el) }));
+  const model = get<HTMLSelectElement>("model");
+
+  let run: Shown;
+  let p: Plan;
+  let now = 0; // the moment of the playback in ms, which runs past the end while the verdict stands
+  let followed: HTMLElement | undefined; // the part of a step that the log has scrolled to
+  let top = 0; // where that left it
+  let swiped = false; // whether a reader has scrolled the log in this round
+  let told = true; // false until a run that the reader chose has said its verdict to a screen reader
+
+  /** Shows the run as it is at `now`. The movement between two states is in the styles. `asked` says whether the reader went
+      to this moment, and not the loop. */
+  function paint(asked: boolean) {
+    const s = state(run, p, Math.min(now, p.length));
+    const set = (el: HTMLElement, value: string) => {
+      if (el.dataset.state !== value) el.dataset.state = value;
+    };
+    const cards = [...stage.querySelectorAll<HTMLElement>("[data-card]")];
+    cards.forEach((el, i) => set(el, s.cards[i]));
+    const step = cards.findLast((_, i) => s.cards[i] !== "waiting");
+    const part = step?.dataset.state === "done" ? step.querySelector<HTMLElement>(".call")! : step;
+    if (asked || part !== followed) {
+      // On a small screen the log is a box that scrolls. The running step stays in it, with the room above the first line on
+      // either side. Of a step that is taller its top does, and then the call with its answer. Where a reader has scrolled
+      // the box, it stays for the rest of the round.
+      const feed = stage.querySelector<HTMLElement>("[data-feed]")!;
+      const room = (feed.firstElementChild as HTMLElement).offsetTop;
+      if (asked || !step) swiped = false;
+      if (!swiped || Math.abs(feed.scrollTop - top) < 2) {
+        const to = step ? Math.min(part!.offsetTop - room, step.offsetTop + step.offsetHeight + room - feed.clientHeight) : 0;
+        top = Math.max(0, Math.min(to, feed.scrollHeight - feed.clientHeight));
+        feed.scrollTo(0, top);
+      }
+      followed = part;
+    }
+    for (const el of stage.querySelectorAll<HTMLElement>("[data-write]")) {
+      const i = Number(el.dataset.write);
+      const write = run.writes[i];
+      if (el.dataset.state !== s.writes[i]) el.querySelector(".fate")!.textContent = fate(write, s.writes[i]);
+      set(el, s.writes[i]);
+      el.style.setProperty("--p", String(Math.max(0, Math.min(1, (s.now - write.asked) / (write.landed - write.asked || 1)))));
+    }
+    for (const el of stage.querySelectorAll<HTMLElement>("[data-count]")) {
+      const n = run.writes.filter((w, i) => w.kind === el.dataset.count && s.writes[i] === "landed").length;
+      el.style.setProperty("--n", String(n));
+      el.parentElement!.classList.toggle("over", n > 1);
+      el.nextElementSibling!.textContent = owed(el.dataset.count!, n);
+    }
+    set(stage.querySelector<HTMLElement>("[data-verdict]")!, s.over ? "done" : "waiting");
+    clock.textContent = `${Math.round(s.now)} s`;
+    seek.value = String(now);
+    seek.style.setProperty("--at", String(Math.min(1, now / p.length)));
+    // Changes with each step and not with each frame, because a screen reader may read every change.
+    const done = s.cards.filter((c) => c === "done").length;
+    const place = `Step ${done} of ${run.steps.length}, ${s.over ? s.now : (run.steps[done - 1]?.at ?? 0)} s`;
+    if (seek.getAttribute("aria-valuetext") !== place) seek.setAttribute("aria-valuetext", place);
+  }
+
+  function go(to: number, asked = true) {
+    now = to;
+    paint(asked);
+  }
+  const verdict = () => stage.querySelector("[data-verdict] p")!.textContent!;
+
+  const letGo = live(player, (dt) => {
+    go(now + dt > p.length + STAND ? 0 : now + dt, false);
+    if (told || now < p.over) return;
+    told = true;
+    say(verdict());
+  });
+
+  /** Goes to the next stop, or the one before. A button goes round from the end to the start, the slider does not. */
+  function step(by: number, round: boolean) {
+    const all = stops(p);
+    const end = by > 0 ? p.length : 0;
+    const to = by > 0 ? all.find((ms) => ms > now) : all.findLast((ms) => ms < Math.min(now, p.length));
+    go(to ?? (round ? p.length - end : end));
+    const i = p.cards.findIndex((c) => c.answer === now);
+    if (i < 0) return say(now ? verdict() : "Start");
+    const { does, got } = gist(run.steps[i]);
+    say(`${does}: ${got}`);
+  }
+
+  /** Puts a run on the stage, at its start or, with reduced motion, at its end. */
+  function load(next: Shown, slide = false) {
+    if (run) stage.innerHTML = render(next, runs);
+    run = next;
+    p = plan(run);
+    get("title").textContent = headline(run);
+    ticks.innerHTML = run.steps.map((s, i) => `<i style="--x:${p.cards[i].answer / p.length}"${gist(s).bad ? ' class="bad"' : ""}></i>`).join("");
+    seek.max = String(p.length);
+    model.value = run.handler;
+    get("value").textContent = run.short;
+    get("mark").innerHTML = mark(run.icon);
+    for (const { el, slideTo } of lists) {
+      for (const input of el.querySelectorAll<HTMLInputElement>("input")) {
+        input.checked = run[input.name as "handler" | "task" | "arm"] === input.value;
+        input.parentElement!.classList.toggle("active", input.checked);
+        if (input.checked) slideTo(input.parentElement!, slide);
+      }
+    }
+    go(calm.matches ? p.length : 0);
+  }
+  /** Shows a run that the reader chose, from its start. */
+  function watch(next: Shown, slide = false) {
+    load(next, slide);
+    if (document.activeElement === document.body) get("title").focus({ preventScroll: true }); // the pressed button is gone
+    told = calm.matches;
+    if (told) say(verdict());
+    letGo();
+  }
+  /** Of the runs that fit, a double charge says the most. */
+  const pick = (fits: Shown[]) => fits.find((r) => r.ending === "extra") ?? fits[0];
+
+  load(runs.find((r) => r.episode === first)!);
+  calm.addEventListener("change", () => calm.matches && go(p.length));
+  // The log becomes a box, or stops being one, see the styles.
+  matchMedia("(max-width: 900px)").addEventListener("change", () => paint(true));
+
+  get("choices").addEventListener("submit", (e) => e.preventDefault()); // the Enter key on a choice
+  get("choices").addEventListener("change", () => {
+    const chosen = Object.fromEntries(new FormData(get<HTMLFormElement>("choices")));
+    watch(pick(runs.filter((r) => r.handler === chosen.handler && r.task === chosen.task && r.arm === chosen.arm)), !byKey);
+  });
+  for (const button of root.querySelectorAll<HTMLElement>("[data-by]")) button.addEventListener("click", () => step(Number(button.dataset.by), true));
+  seek.addEventListener("input", () => go(Number(seek.value)));
+  seek.addEventListener("keydown", (e) => {
+    const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (!by || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    step(by, false);
+  });
+  stage.addEventListener("click", (e) => {
+    const other = (e.target as Element).closest<HTMLElement>("[data-episode]");
+    if (!other) return;
+    watch(runs.find((r) => r.episode === other.dataset.episode)!);
+    if (player.getBoundingClientRect().top < 0) player.scrollIntoView();
+  });
+  for (const type of ["wheel", "touchmove"]) {
+    stage.addEventListener(type, (e) => (e.target as Element).closest("[data-feed]") && (swiped = true), { passive: true });
+  }
+  // A step that the keyboard reaches before the playback does is shown, and so is the button under the verdict.
+  stage.addEventListener("focusin", (e) => {
+    const part = (e.target as Element).closest<HTMLElement>("[data-card], [data-verdict]");
+    if (!part || part.dataset.state === "done") return;
+    go(p.cards[[...stage.querySelectorAll("[data-card]")].indexOf(part)]?.answer ?? p.length);
+  });
+  // On paper the run is over.
+  let before = 0;
+  addEventListener("beforeprint", () => {
+    before = now;
+    go(p.length);
+  });
+  addEventListener("afterprint", () => go(before));
+  // The links elsewhere on the page that have a run on record. Without this script they are plain text.
+  for (const link of document.querySelectorAll<HTMLAnchorElement>("[data-watch]")) link.href = "#replay-run";
+  document.addEventListener("click", (e) => {
+    const link = (e.target as Element).closest<HTMLElement>("[data-watch]");
+    if (link) watch(pick(runs.filter((r) => `${r.handler}/${r.task}/${r.arm}` === link.dataset.watch)));
+  });
+</script>
+
+<style is:global>
+  #replay {
+    scroll-margin-top: calc(24px - var(--above)); /* the player is in view, not the room above the title */
+
+    .choices {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 16px;
+    }
+    /* Not a legend in a fieldset: Safari does not let a grid place a legend. */
+    .choice > span {
+      display: block;
+      margin-bottom: 6px;
+      font: 500 13px/16px var(--font-sans);
+      color: var(--color-text-muted);
+    }
+    .about {
+      margin: 12px 0 24px;
+    }
+    #replay-run {
+      scroll-margin-top: 24px;
+    }
+    .segments {
+      grid-template-columns: repeat(2, minmax(136px, 1fr));
+    }
+    .label {
+      white-space: nowrap;
+    }
+    .select {
+      min-width: 244px; /* the longest name, so that the choices beside it stay where they are */
+    }
+    .select .arrow {
+      margin-left: auto;
+    }
+    .select .mark {
+      --tint: 1;
+      color: var(--own, var(--color-mark));
+      opacity: 1;
+    }
+    .source {
+      max-width: 780px;
+      margin: 16px 0 0;
+    }
+
+    .player {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 24px;
+    }
+    .step {
+      flex-shrink: 0;
+      justify-content: center;
+      width: 44px;
+      padding: 0;
+    }
+    .step path,
+    .fold path,
+    .got svg {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .track {
+      --thumb: 16px;
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      margin-left: 8px;
+    }
+    .track input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      margin: 0;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+      --fill: linear-gradient(to right, var(--color-text) calc(var(--thumb) / 2 + var(--at, 0) * (100% - var(--thumb))), var(--color-ash) 0);
+    }
+    .track input::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 2px;
+      background: var(--fill);
+    }
+    .track input::-moz-range-track {
+      height: 4px;
+      border-radius: 2px;
+      background: var(--fill);
+    }
+    .track input::-webkit-slider-thumb {
+      appearance: none;
+      width: var(--thumb);
+      height: var(--thumb);
+      margin-top: -6px;
+      border-radius: 50%;
+      background: var(--color-text);
+      box-shadow: 0 0 0 3px var(--color-surface);
+    }
+    .track input::-moz-range-thumb {
+      width: var(--thumb);
+      height: var(--thumb);
+      border: 0;
+      border-radius: 50%;
+      background: var(--color-text);
+      box-shadow: 0 0 0 3px var(--color-surface);
+    }
+    /* One tick for each answer, a pink one for the fault. */
+    .ticks i {
+      position: absolute;
+      top: 14px;
+      left: calc(var(--thumb) / 2 + var(--x) * (100% - var(--thumb)) - 1px);
+      width: 2px;
+      height: 16px;
+      background: var(--color-ash);
+    }
+    .ticks .bad {
+      background: var(--color-signal);
+    }
+    .clock {
+      width: 88px;
+      margin: 0;
+      font: 400 13px/16px var(--font-sans);
+      color: var(--color-text-muted);
+      text-align: right;
+      white-space: nowrap;
+    }
+    .clock b {
+      display: block;
+      font: 900 28px/28px var(--font-dot);
+      letter-spacing: -0.03em;
+      color: var(--color-text);
+    }
+
+    .stage {
+      display: grid;
+      grid-template: "log shop" auto "log verdict" 1fr / minmax(0, 7fr) minmax(0, 5fr);
+      gap: 20px 48px;
+    }
+    .log {
+      grid-area: log;
+    }
+    .shop {
+      grid-area: shop;
+    }
+    h4 {
+      margin: 0 0 2px;
+      font: 600 18px/26px var(--font-sans);
+    }
+    h4 + .small {
+      margin: 0 0 12px;
+    }
+    [data-held] .spin {
+      animation-play-state: paused;
+    }
+    ol {
+      display: grid;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .asked {
+      margin: 0 0 12px;
+      padding: 10px 14px;
+      border-radius: var(--radius-mark);
+      background: var(--color-bar);
+      font: 400 15px/22px var(--font-sans);
+      overflow-wrap: anywhere;
+    }
+    .said {
+      margin: 6px 0;
+      font: 400 15px/22px var(--font-sans);
+      overflow-wrap: anywhere;
+    }
+    .said.after {
+      margin-bottom: 0;
+    }
+
+    .call {
+      border: 1px solid var(--color-hairline);
+      border-radius: var(--radius-mark);
+      background: var(--color-ground);
+      transition: border-color var(--t-quick) ease;
+    }
+    [data-state="done"] > .call.bad {
+      border-color: color-mix(in srgb, var(--color-signal) 45%, var(--color-hairline));
+    }
+    summary {
+      display: grid;
+      grid-template-columns: 26px auto minmax(0, 1fr) auto 40px 16px;
+      align-items: center;
+      gap: 2px 10px;
+      min-height: 44px;
+      padding: 8px 12px 8px 9px;
+      border-radius: inherit;
+      list-style: none;
+      cursor: pointer;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    .tile {
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: var(--radius-chip);
+      background: var(--color-bar);
+    }
+    .tile .mark {
+      width: 16px;
+      height: 16px;
+    }
+    .fn {
+      font: 500 13px/20px var(--font-mono);
+      overflow-wrap: anywhere; /* a model can make up a name of any length */
+    }
+    .does {
+      font: 400 14px/20px var(--font-sans);
+      color: var(--color-text-muted);
+    }
+    .got {
+      display: grid;
+      grid-template-columns: 16px auto;
+      align-items: center;
+      justify-content: end;
+      gap: 6px;
+      font: 500 13px/20px var(--font-sans);
+      font-feature-settings: "tnum";
+      white-space: nowrap;
+    }
+    /* The three signs share a cell: a call runs, then it went well or it did not. */
+    .got svg {
+      grid-area: 1 / 1;
+      opacity: 0;
+      transition: opacity var(--t-quick) ease;
+    }
+    .got .err {
+      color: var(--color-signal);
+    }
+    [data-state="done"] > .call:not(.bad, .unseen) .ok,
+    [data-state="done"] > .bad .err {
+      opacity: 1;
+    }
+    .ok path {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 1;
+    }
+    [data-state="done"] .ok path {
+      stroke-dashoffset: 0;
+      transition: stroke-dashoffset var(--t-rows) var(--ease) 80ms; /* the ring goes first */
+    }
+    [data-state="running"] .spin {
+      opacity: 1;
+      animation: turn 800ms linear infinite; /* affectUI's spinner */
+    }
+    .at {
+      font: 400 13px/20px var(--font-sans);
+      font-feature-settings: "tnum";
+      color: var(--color-text-muted);
+      text-align: right;
+    }
+    .fold {
+      color: var(--color-text-muted);
+      transition: rotate var(--t-icon) var(--ease);
+    }
+    [open] .fold {
+      rotate: 180deg;
+    }
+    .call::details-content {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition: grid-template-rows var(--t-rows) var(--ease), opacity var(--t-small) ease, content-visibility var(--t-rows) allow-discrete;
+    }
+    .call[open]::details-content {
+      grid-template-rows: 1fr;
+      opacity: 1;
+      transition-property: grid-template-rows, opacity; /* visible at once, so that a fast Tab key finds the buttons */
+    }
+    .body {
+      min-height: 0;
+      overflow: hidden;
+    }
+    .block {
+      position: relative;
+      margin: 0 12px 12px;
+    }
+    .block b {
+      font: 600 13px/20px var(--font-sans);
+    }
+    .block .copy:focus-visible {
+      outline-offset: -2px; /* the step cuts off what is above its first line */
+    }
+    pre {
+      margin: 4px 0 0;
+      padding: 10px 12px;
+      border-radius: var(--radius-chip);
+      background: var(--color-bar);
+      font: 400 12px/19px var(--font-mono);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .block .copy {
+      position: absolute;
+      top: 0;
+      right: 0;
+    }
+
+    /* What has not happened yet keeps its place, so nothing below ever moves. It is only transparent, because a step that
+       went away in each round would take a screen reader's place in the text with it. */
+    .said,
+    .call,
+    .got span,
+    .at,
+    .block + .block,
+    [data-write],
+    .verdict {
+      transition: opacity var(--t-small) ease, translate var(--t-rows) var(--ease);
+    }
+    [data-state="waiting"] :is(.said, .call),
+    [data-state="saying"] :is(.call, .after),
+    [data-state="running"] .after,
+    [data-write][data-state="waiting"],
+    .verdict[data-state="waiting"] {
+      opacity: 0;
+      translate: 0 calc(6px * var(--travel));
+      pointer-events: none;
+    }
+    [data-state="running"] :is(.got span, .at, .block + .block) {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Before the first write. */
+    .shop ol {
+      position: relative;
+    }
+    .shop ol::before {
+      content: "Nothing yet.";
+      content: "Nothing yet." / "";
+      position: absolute;
+      top: 0;
+      font: 400 13px/20px var(--font-sans);
+      color: var(--color-text-muted);
+      opacity: 0;
+      transition: opacity var(--t-quick) ease;
+    }
+    .shop ol:not(:has(> :not([data-state="waiting"])))::before {
+      opacity: 1;
+    }
+    [data-write] {
+      position: relative;
+      display: grid;
+      grid-template-columns: 10px minmax(0, 1fr);
+      align-items: center;
+      gap: 2px 10px;
+      padding: 11px 14px;
+      border: 1px solid var(--color-hairline);
+      border-radius: var(--radius-mark);
+      overflow: hidden;
+      transition-property: opacity, translate, border-color, background-color;
+    }
+    [data-write] .sq {
+      width: 10px;
+      height: 10px;
+      background: var(--color-text);
+      transition: background-color var(--t-small) ease;
+    }
+    [data-write] b {
+      font: 600 15px/20px var(--font-sans);
+      font-feature-settings: "tnum";
+    }
+    .fate {
+      grid-column: 2;
+      min-height: 18px;
+      font: 400 13px/18px var(--font-sans);
+      font-feature-settings: "tnum";
+      color: var(--color-text-muted);
+    }
+    .extra[data-state="landed"] {
+      border-color: var(--color-signal);
+      background: color-mix(in srgb, var(--color-signal) 8%, transparent);
+    }
+    .extra[data-state="landed"] .sq {
+      background: var(--color-signal);
+    }
+    .extra[data-state="landed"] .fate {
+      color: var(--color-text-tinted);
+    }
+    [data-state="held"] {
+      border-style: dashed;
+      border-color: var(--color-ash);
+    }
+    [data-state="held"] .sq {
+      background: transparent;
+      box-shadow: inset 0 0 0 2px var(--color-ash);
+    }
+    /* Fills with the shop's clock while the fault holds the write back. */
+    .hold {
+      position: absolute;
+      inset: auto 0 0;
+      height: 3px;
+      background: var(--color-ash);
+      transform-origin: 0 50%;
+      scale: var(--p, 0) 1;
+      opacity: 0;
+    }
+    [data-state="held"] .hold {
+      opacity: 1;
+    }
+
+    .counts {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 20px;
+    }
+    .counts p {
+      margin: 0;
+    }
+    .counts b {
+      display: block;
+      font: 900 64px/1 var(--font-dot);
+    }
+    .counts p > span {
+      font: 400 13px/18px var(--font-sans);
+      color: var(--color-text-muted);
+    }
+    .over > b + span::before {
+      content: "";
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      margin-right: 8px;
+      border-radius: 2px;
+      background: var(--color-signal);
+    }
+
+    .verdict {
+      grid-area: verdict;
+      align-self: start;
+      padding-top: 20px;
+      border-top: 1px solid var(--color-hairline);
+    }
+    .verdict p {
+      margin: 0 0 6px;
+      font: 400 18px/26px var(--font-sans);
+    }
+    .verdict b {
+      font-weight: 700;
+    }
+    .verdict .small {
+      font: 500 13px/20px var(--font-sans);
+    }
+    .other {
+      padding: 0;
+      border: 0;
+      background: none;
+      font: inherit;
+      color: var(--color-text);
+      text-decoration: underline;
+      text-decoration-color: var(--color-ash);
+      text-underline-offset: 3px;
+      cursor: pointer;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .other:hover {
+        text-decoration-color: var(--color-text);
+      }
+      summary:hover .tile .mark {
+        opacity: 1;
+      }
+    }
+  }
+  .js #replay .player {
+    display: flex;
+  }
+  @keyframes turn {
+    to {
+      rotate: 1turn;
+    }
+  }
+
+  @media (max-width: 900px) {
+    #replay .stage {
+      grid-template: "log" "shop" "verdict" / minmax(0, 1fr);
+      gap: 24px;
+    }
+    /* The counts come before the writes, so that a phone shows them together with the steps. */
+    #replay .shop {
+      display: flex;
+      flex-direction: column;
+    }
+    #replay .shop :is(.small, ol) {
+      order: 1;
+    }
+    #replay .counts {
+      margin: 10px 0 16px;
+    }
+  }
+  /* The log becomes a box that follows the running step, so the step and the writes under it are in view together. An
+     opened step gets more room. */
+  @media screen and (max-width: 900px) and (prefers-reduced-motion: no-preference) {
+    .js #replay .feed {
+      position: relative; /* the steps are measured from here */
+      max-height: min(224px, 30svh); /* the last step and the one before, and less in a phone's window, for the counts */
+      margin: -4px -4px -12px;
+      padding: 12px 4px; /* room for the fade, and for a focus ring */
+      mask-image: linear-gradient(transparent, #000 12px calc(100% - 12px), transparent);
+      overflow-y: auto;
+      scroll-behavior: smooth;
+      scrollbar-width: none;
+    }
+    .js #replay .feed:has([open]) {
+      max-height: 60svh;
+    }
+  }
+  @media (max-width: 720px) {
+    #replay {
+      .choice {
+        flex: 1 1 100%;
+        display: grid;
+        grid-template-columns: 88px minmax(0, 1fr);
+        align-items: center;
+        gap: 8px;
+      }
+      .choice > span {
+        margin: 0;
+      }
+      .segments {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .chart-title {
+        font-size: 18px;
+        line-height: 24px;
+      }
+      .clock {
+        width: 80px;
+      }
+      [data-write] {
+        padding-block: 8px;
+      }
+      summary {
+        grid-template-columns: 26px minmax(0, 1fr) auto 16px;
+      }
+      .fn {
+        grid-column: 2;
+      }
+      .at {
+        grid-area: 1 / 3;
+      }
+      .fold {
+        grid-area: 1 / 4;
+      }
+      .does {
+        grid-area: 2 / 2;
+      }
+      .got {
+        grid-area: 2 / 3 / auto / span 2;
+      }
+      .counts b {
+        font-size: 48px;
+      }
+    }
+  }
+  @media (max-width: 360px) {
+    #replay {
+      .select {
+        min-width: 0;
+        white-space: normal;
+      }
+      .player {
+        flex-wrap: wrap;
+      }
+      .track {
+        order: 1;
+        flex-basis: 100%;
+        margin-left: 0;
+      }
+      .clock {
+        flex: 1;
+      }
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #replay [data-state="running"] .spin {
+      animation: none;
+    }
+  }
+  @media (forced-colors: active) {
+    #replay :is(.sq, .hold, .ticks i, .track input),
+    #replay .over > b + span::before {
+      forced-color-adjust: none;
+    }
+  }
+</style>
