@@ -1,0 +1,80 @@
+---
+// One bar per row, split into its parts.
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import Mark from "./Mark.astro";
+import Missing, { type Group } from "./Missing.astro";
+import type { Family } from "../data/results";
+import type { Icon } from "../data/icons";
+
+export interface Row {
+  /** A test id, which stands before the name. */
+  id?: string;
+  icon: Icon;
+  name: string;
+  family?: Family;
+  parts: number[];
+  text: string;
+  /** What stands beside `text`. A phone has room for the first part only. */
+  notes?: string[];
+  /** What a screen reader needs besides `text` and `notes`. */
+  spoken?: string;
+  tip: string;
+}
+interface Props {
+  title: string;
+  parts: { label: string; tone: "ink" | "ash" | "mid" | "signal" | "dim" }[];
+  rows: Row[];
+  missing?: Group[];
+  /** Room for a second part beside the value. */
+  wide?: boolean;
+  /** The first column holds test ids. */
+  ids?: boolean;
+  /** Room for names such as "Gemini, key offered" on a narrow screen. */
+  long?: boolean;
+  /** Hides the whole card with the handler filter. */
+  family?: Family;
+}
+const { title, parts, rows, missing, wide, ids, long, family } = Astro.props;
+const total = (row: Row) => row.parts.reduce((a, b) => a + b, 0);
+const max = Math.max(...rows.map(total));
+---
+<article class="card chart" data-family={family}>
+  <h3 class="chart-title">{title}</h3>
+
+  <div class:list={["tax", { wide, ids, long }]} data-grow>
+    <div class="tax-top">
+      <div class="legend">
+        {parts.map((p) => <span><i class:list={["sq", p.tone]}></i>{p.label}</span>)}
+      </div>
+    </div>
+    <div role="list" aria-label={title} data-rows>
+    {rows.map((row, r) => {
+      let left = 0;
+      return (
+        <div class="tax-row" role="listitem" data-family={row.family} data-tip={row.tip}>
+          {row.id && <span class="id">{row.id}</span>}
+          <div class="name">
+            <Mark icon={row.icon} />
+            <span>{row.name}</span>
+          </div>
+          <div class="plot" style={`--i:${r};--end:${total(row) / max}`}>
+            <span class="bars">
+              {row.parts.map((v, i) => {
+                const seg = `--x:${left / max};--w:${v / max}`;
+                left += v;
+                return v > 0 ? <span class:list={["seg", parts[i].tone]} style={seg}></span> : null;
+              })}
+            </span>
+            <span class="val">
+              <b>{row.text}</b>
+              {row.notes?.length ? <em>{row.notes[0]}{row.notes[1] && <span class="more">, {row.notes[1]}</span>}</em> : null}
+              {row.spoken && <span class="sr">{row.spoken}</span>}
+            </span>
+          </div>
+        </div>
+      );
+    })}
+    </div>
+    {missing && <Missing groups={missing} />}
+  </div>
+</article>

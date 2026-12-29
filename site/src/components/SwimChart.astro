@@ -1,0 +1,256 @@
+---
+// Runs second by second: one lane for the service calls and one for each write, from the second it was asked for to
+// the second it landed. The pink line is the moment something happened a second time.
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import Mark from "./Mark.astro";
+import { tip } from "../data/format";
+import { handler, type Timeline } from "../data/results";
+
+interface Props {
+  title: string;
+  runs: Timeline[];
+  /** The write that must happen once: its kind in the ledger, its name, and the verb for it. */
+  once: { kind: string; name: string; done: string };
+}
+const { title, runs, once } = Astro.props;
+// The distance between two ticks and the length of the axis, in virtual seconds.
+const last = Math.max(...runs.flatMap((r) => [...r.deliveries, ...r.calls.map((c) => c[0]), ...r.effects.map((e) => e[0])]));
+const step = last > 60 ? 25 : 10;
+const span = (Math.floor(last / step) + 1) * step;
+const ticks = Array.from({ length: span / step + 1 }, (_, i) => i * step);
+const webhooks = runs.some((r) => r.deliveries.length > 0);
+const names: Record<string, string> = { [once.kind]: once.name, email: "Email" };
+const CALLS: Record<string, string> = {
+  list_charges: "Read the charges", create_charge: "Ask for a charge", send_email: "Email the customer",
+  get_order: "Read the order", fulfil_order: "Ship the order", cancel_order: "Cancel the order",
+  get_payment: "Read the payment", check_event: "Look up the event", mark_event: "Note the event",
+};
+const list = (items: (number | string)[]) => new Intl.ListFormat("en-GB").format(items.map(String));
+
+const rows = runs.map((run) => {
+  const at = run.effects.filter((e) => e[1] === once.kind).map((e) => e[0]);
+  const verb = { right: `${once.done} once`, extra: `${once.done} twice`, left: "Unfinished" }[run.ending];
+  const h = handler(run.handler);
+  const result = `${verb} in ${run.alike} of ${run.of} runs`;
+  const events: [number, string][] = [
+    ...run.deliveries.map((t): [number, string] => [t, "Webhook arrives"]),
+    ...run.calls.map(([t, name]): [number, string] => [t, name ? CALLS[name] : "Service call"]),
+    ...run.effects.map(([landed, kind]): [number, string] => [landed, `${names[kind]} lands`]),
+  ];
+  return {
+    run,
+    h,
+    second: at[1],
+    result,
+    tip: tip(`${h.name}: ${result}`, events.sort((a, b) => a[0] - b[0]).map(([t, what]) => [what, `${t} s`])),
+    spoken: [
+      run.deliveries.length > 0 && `Webhook arrives at ${list(run.deliveries)} seconds.`,
+      `Service calls: ${list(run.calls.map(([t, name]) => (name ? `${CALLS[name].toLowerCase()} at ${t}` : `at ${t}`)))} seconds.`,
+      ...run.effects.map(([landed, kind, asked]) => `${names[kind]} asked for at ${asked} seconds, landed at ${landed} seconds.`),
+    ].filter(Boolean).join(" "),
+  };
+});
+---
+<article class="card chart swim">
+  <h3 class="chart-title">{title}</h3>
+
+  <div class="legend">
+    {webhooks && <span><i class="sq dim"></i>Webhook arrives</span>}
+    <span><i class="sq ink"></i>Service call</span>
+    <span><i class="sq ash"></i>{once.name}, from request to landing</span>
+    <span><i class="sq mid"></i>Email</span>
+    {rows.some((r) => r.second) && <span><i class="sq signal"></i>Second {once.name.toLowerCase()} lands</span>}
+  </div>
+
+  <div class="runs" role="list" aria-label={title} data-grow data-rows>
+    {rows.map(({ run, h, second, result, tip, spoken }, i) => (
+      <div class="run" role="listitem" data-family={h.family} data-tip={tip} style={`--i:${i}`}>
+        <div class="who">
+          <span class="app"><Mark icon={h.icon} /><b>{h.short}</b></span>
+          <span class:list={["result", { pass: run.ending === "right" }]}>{result}</span>
+          <span class="count">{run.calls.length} service calls</span>
+          <span class="sr">{spoken}</span>
+        </div>
+        <div class="lanes">
+          {second && <span class="second" style={`--x:${second / span}`}></span>}
+          {run.deliveries.map((t) => <span class="sent" style={`--x:${t / span}`}></span>)}
+          <div class="lane calls" style={`--a:${(run.calls[0]?.[0] ?? 0) / span};--b:${(run.calls.at(-1)?.[0] ?? 0) / span}`}>
+            <span class="life"></span>
+            {run.calls.map(([t]) => <i style={`--x:${t / span}`}></i>)}
+          </div>
+          {run.effects.map(([landed, kind, asked]) => (
+            <div class:list={["lane", kind]} style={`--a:${asked / span};--b:${landed / span}`}>
+              <span class="life"></span>
+              <i style={`--x:${landed / span}`}></i>
+            </div>
+          ))}
+        </div>
+      </div>
+    ))}
+  </div>
+
+  <div class="axis" aria-hidden="true">
+    <span></span>
+    <div class="ticks small">
+      {ticks.map((t) => <span style={`--x:${t / span}`}>{t === span ? `${t} s` : t}</span>)}
+    </div>
+  </div>
+</article>
+
+<style>
+  .swim {
+    --who: 220px;
+  }
+  .swim .legend {
+    margin-bottom: 28px;
+  }
+  .run,
+  .axis {
+    display: grid;
+    grid-template-columns: var(--who) minmax(0, 1fr);
+    column-gap: 24px;
+  }
+  .run {
+    padding: 18px 0;
+    border-top: 1px solid var(--color-bar);
+  }
+  .run:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .who {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .app {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font: 600 15px/20px var(--font-sans);
+  }
+  .result {
+    font: 500 14px/20px var(--font-sans);
+    font-feature-settings: "tnum";
+    color: var(--color-text-muted);
+  }
+  .result.pass {
+    color: var(--color-text);
+  }
+  .count {
+    font: 400 13px/16px var(--font-sans);
+    color: var(--color-text-muted);
+  }
+  .lanes {
+    position: relative;
+    display: grid;
+    gap: 6px;
+    align-content: start;
+    padding: 2px 0;
+    /* Uncovered from the left, the way time runs. The upright lines stand out 6 px. */
+    clip-path: inset(-6px);
+    transition: opacity var(--t-quick) ease, clip-path var(--t-count) var(--ease-grow) calc(var(--i) * var(--step));
+  }
+  .wait .lanes {
+    clip-path: inset(-6px 100% -6px -6px);
+    transition: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .runs:has(.run:hover) .run:not(:hover) .lanes {
+      opacity: 0.3;
+    }
+  }
+  .lane {
+    position: relative;
+    height: 10px;
+    --tone: var(--color-ash);
+  }
+  .lane.calls {
+    --tone: var(--color-text);
+  }
+  .lane.email {
+    --tone: var(--color-ramp-2);
+  }
+  .lane > * {
+    position: absolute;
+  }
+  .life {
+    top: 4px;
+    height: 2px;
+    left: calc(var(--a) * 100%);
+    width: calc((var(--b) - var(--a)) * 100%);
+    background: var(--tone);
+    opacity: 0.25;
+  }
+  .lane i {
+    top: 1px;
+    left: calc(var(--x) * 100% - 4px);
+    width: 8px;
+    height: 8px;
+    background: var(--tone);
+  }
+  .sent,
+  .second {
+    position: absolute;
+    top: -6px;
+    bottom: -6px;
+    left: calc(var(--x) * 100% - 1px);
+    width: 2px;
+    background: var(--color-signal);
+  }
+  .sent {
+    background: var(--color-dim);
+  }
+  .axis {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-hairline);
+  }
+  .ticks {
+    position: relative;
+    height: 16px;
+  }
+  .ticks span {
+    position: absolute;
+    left: calc(var(--x) * 100%);
+    transform: translateX(-50%);
+    white-space: nowrap;
+    font-feature-settings: "tnum";
+  }
+  .ticks span:first-child {
+    transform: none;
+  }
+  .ticks span:last-child {
+    transform: translateX(-100%);
+  }
+  @media (forced-colors: active) {
+    .lane > *,
+    .sent,
+    .second {
+      forced-color-adjust: none;
+    }
+  }
+  @media (max-width: 720px) {
+    .run,
+    .axis {
+      grid-template-columns: 1fr;
+      row-gap: 12px;
+    }
+    .axis > span:first-child {
+      display: none;
+    }
+    .lane i {
+      width: 6px;
+      height: 6px;
+      top: 2px;
+      left: calc(var(--x) * 100% - 3px);
+    }
+  }
+  /* The last label has the unit and reaches back to the one before it. */
+  @media (max-width: 360px) {
+    .ticks span:nth-last-child(2) {
+      display: none;
+    }
+  }
+</style>

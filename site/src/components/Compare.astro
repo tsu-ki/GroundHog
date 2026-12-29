@@ -1,0 +1,372 @@
+---
+// Pick two handlers and read the measures of the charge tests side by side: the mean, the range of the repeats and the
+// reference script's line.
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import { mark } from "../data/marks";
+import { ARMS, BLIND, CLAUDE, FREE, METRICS, MODELS, NONE_RIGHT, NO_MODEL, NO_PRICE, NO_TOKENS, PLAN, REFERENCE, handler, measures, paid } from "../data/results";
+import { render, type Data } from "../scripts/compare";
+
+const data: Data = {
+  metrics: METRICS.map(({ key, name, what, unit, per = 1 }) => {
+    const line = measures(REFERENCE, "key")![key]?.m;
+    return { key, name, what, unit, line: line === undefined ? null : line * per };
+  }),
+  options: [...MODELS, handler(REFERENCE), handler(BLIND)].flatMap((h) =>
+    ARMS.map(({ arm, label }) => ({
+      id: `${h.id}/${arm}`,
+      name: `${h.short}, ${label}`,
+      mark: mark(h.icon),
+      none: PLAN.includes(h) ? NO_TOKENS : FREE.includes(h) ? NO_PRICE : h.family === "model" ? NONE_RIGHT : NO_MODEL,
+      values: Object.fromEntries(
+        METRICS.map(({ key, per = 1 }) => {
+          const s = FREE.includes(h) && key.startsWith("cost") ? null : measures(h.id, arm)![key];
+          return [key, s ? [s.m * per, s.lo * per, s.hi === null ? null : s.hi * per, s.n, key === "cost_right" ? paid(h.id, arm).right : null] : null];
+        }),
+      ),
+    })),
+  ),
+};
+const defaults = [`${CLAUDE}/key`, `${CLAUDE}/no_key`];
+const chosen = defaults.map((id) => data.options.find((o) => o.id === id)!);
+---
+<section id="compare" class="section">
+  <div class="wrap">
+    <h2 class="section-title" data-grow>Compare</h2>
+
+    <div class="pickers">
+      {chosen.map(({ id, name, mark }, i) => (
+        <>
+          {i === 1 && <span class="vs">vs</span>}
+          <label class="select">
+            <i class:list={["sq", i === 0 ? "ink" : "signal"]}></i>
+            <span data-mark set:html={mark} />
+            <span data-value aria-hidden="true">{name}</span>
+            <select data-pick aria-label={i === 0 ? "First handler" : "Second handler"} autocomplete="off">
+              {data.options.map((o) => <option value={o.id} selected={o.id === id}>{o.name}</option>)}
+            </select>
+            <svg class="arrow" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+          </label>
+        </>
+      ))}
+    </div>
+
+    <article class="card compare">
+      <p class="key small">The two charge tests only. The dot marks the mean, the bar spans the lowest and highest repeat, and the gray line shows the reference script, key offered. Fewer wrong endings are better. A run that stops early also makes fewer calls and costs less, so read those rows after the first three.</p>
+      <div data-metrics data-rows set:html={render(data, defaults)} />
+    </article>
+  </div>
+  <script is:inline type="application/json" data-compare set:html={JSON.stringify(data).replaceAll("<", "\\u003c")} />
+</section>
+
+<script>
+  import { fmt, type Unit } from "../data/format";
+  import { render, type Data } from "../scripts/compare";
+  import { count, glide, say } from "../scripts/motion";
+  import { stop } from "../scripts/tip";
+
+  const root = document.querySelector<HTMLElement>("#compare")!;
+  const data: Data = JSON.parse(root.querySelector("[data-compare]")!.textContent!);
+  const list = root.querySelector<HTMLElement>("[data-metrics]")!;
+  const picks = [...root.querySelectorAll<HTMLSelectElement>("[data-pick]")];
+  const marks = () => [...list.querySelectorAll<HTMLElement>("[data-k]")];
+  for (const pick of picks) {
+    pick.addEventListener("change", () => {
+      const was = new Map(marks().map((el) => [el.dataset.k, { box: el.getBoundingClientRect(), v: Number(el.dataset.now ?? el.dataset.v) }]));
+      pick.parentElement!.querySelector("[data-mark]")!.innerHTML = data.options.find((o) => o.id === pick.value)!.mark;
+      list.innerHTML = render(data, picks.map((p) => p.value));
+      stop(list);
+      for (const el of marks()) {
+        const old = was.get(el.dataset.k);
+        if (!old) continue;
+        if (el.dataset.v === undefined) glide(el, old.box, el.matches(".range"));
+        else
+          count(old.v, Number(el.dataset.v), (v) => {
+            el.dataset.now = String(v); // where the next change goes on from
+            el.textContent = fmt(v, el.dataset.unit as Unit);
+          });
+      }
+      say(picks.map((p) => p.selectedOptions[0].text).join(" beside "));
+    });
+  }
+</script>
+
+<style>
+  .pickers {
+    --room: 12px; /* above and below the boxes once they stick */
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: calc(-1 * var(--room)) 0 calc(32px - var(--room));
+    padding: var(--room) 0;
+    background: var(--color-ground);
+  }
+  /* The boxes stay in view while the rows go by under them, and the rows fade out at their edge. In a low window they and the
+     header would leave no room for the rows. */
+  @media screen and (min-height: 481px) {
+    .pickers {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      transition: top var(--t-icon) var(--ease);
+    }
+    :global(.js:not([data-away])) .pickers {
+      top: var(--nav);
+    }
+    .pickers::after {
+      content: "";
+      position: absolute;
+      inset: 100% 0 auto;
+      height: var(--room);
+      background: linear-gradient(var(--color-ground), transparent);
+      pointer-events: none;
+    }
+  }
+  .pickers .sq {
+    width: 10px;
+    height: 10px;
+  }
+  .vs {
+    font: 400 14px/18px var(--font-sans);
+    color: var(--color-text-muted);
+  }
+  .key {
+    margin: 0;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--color-hairline);
+  }
+  .compare {
+    padding-top: 28px;
+    padding-bottom: 16px;
+    --who: 256px; /* "Claude Haiku (API), key offered" on one line */
+    --value: 150px;
+    --row: 32px;
+  }
+  .compare :global(.metric) {
+    padding: 24px 0;
+    border-bottom: 1px solid var(--color-hairline);
+  }
+  .compare :global(.metric:last-child) {
+    border-bottom: 0;
+  }
+  .compare :global(.metric-head) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 14px;
+  }
+  .compare :global(.metric-head h3) {
+    display: inline;
+    margin: 0 10px 0 0;
+    font: 600 18px/24px var(--font-sans);
+  }
+  .compare :global(.metric-head div span) {
+    font: 400 14px/18px var(--font-sans);
+    color: var(--color-text-muted);
+  }
+  .compare :global(.verdict) {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: var(--radius-chip);
+    border: 1px solid var(--color-text);
+    font: 500 14px/18px var(--font-sans);
+    color: var(--color-text);
+    white-space: nowrap;
+  }
+  .compare :global(.verdict.quiet) {
+    border-color: var(--color-hairline);
+    color: var(--color-text-muted);
+  }
+  .compare :global(.strip),
+  .compare :global(.axis) {
+    display: grid;
+    grid-template-columns: var(--who) 1fr var(--value);
+    gap: 16px;
+    align-items: center;
+  }
+  .compare :global(.strip) {
+    min-height: var(--row);
+    scroll-margin: 160px 0 24px; /* clear of the header and the boxes when the keyboard gets here */
+  }
+  .compare :global(.who) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    font: 500 15px/20px var(--font-sans);
+    white-space: nowrap;
+  }
+  .compare :global(.who .sq) {
+    width: 10px;
+    height: 10px;
+  }
+  .compare :global(.arm) {
+    white-space: nowrap;
+  }
+  .compare :global(.lane) {
+    position: relative;
+    height: var(--row);
+  }
+  .compare :global(.lane.missing) {
+    height: auto;
+    padding: 6px 0;
+    font: 400 14px/20px var(--font-sans);
+    color: var(--color-text-muted);
+  }
+  .compare :global(.lane > span) {
+    position: absolute;
+  }
+  .compare :global(.rail) {
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1px;
+    background: var(--color-hairline);
+  }
+  .compare :global(.bare) {
+    top: 0;
+    bottom: 0;
+    left: calc(var(--bare) * 100% - 1px);
+    width: 2px;
+    background: var(--color-ash);
+  }
+  .compare :global(.range) {
+    top: 50%;
+    left: calc(var(--lo) * 100%);
+    width: max(2px, calc((var(--hi) - var(--lo)) * 100%));
+    height: 6px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--color) 25%, var(--color-surface));
+    box-shadow: inset 0 0 0 1px var(--color);
+    transform: translateY(-50%);
+    transform-origin: 0 50%;
+  }
+  .compare :global(.dot) {
+    top: 50%;
+    left: calc(var(--x) * 100%);
+    width: 12px;
+    height: 12px;
+    border-radius: 6px;
+    background: var(--color);
+    box-shadow: 0 0 0 2px var(--color-surface);
+    transform: translate(-50%, -50%);
+  }
+  .compare :global(.value) {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .compare :global(.value b) {
+    font: 600 15px/20px var(--font-sans);
+    font-feature-settings: "tnum";
+  }
+  .compare :global(.value span) {
+    font: 400 13px/16px var(--font-sans);
+    color: var(--color-text-muted);
+  }
+  .compare :global(.axis) {
+    margin-top: 10px;
+  }
+  .compare :global(.axis-plot) {
+    position: relative;
+    height: 16px;
+  }
+  .compare :global(.axis-plot span) {
+    position: absolute;
+    top: 0;
+    white-space: nowrap;
+  }
+  .compare :global(.a0) {
+    left: 0;
+  }
+  .compare :global(.abare) {
+    left: calc(var(--bare) * 100% + 8px);
+  }
+  .compare :global(.abare.flip) {
+    left: auto;
+    right: calc((1 - var(--bare)) * 100% + 8px);
+  }
+  .compare :global(.amax) {
+    right: 0;
+  }
+  @media (forced-colors: active) {
+    .compare :global(.lane > span) {
+      forced-color-adjust: none;
+    }
+  }
+  @media (max-width: 767px) {
+    /* A label left of its line reaches back to the 0, so the 0 gives way. */
+    .compare :global(.axis-plot:has(.flip) .a0) {
+      display: none;
+    }
+  }
+  @media (max-width: 720px) {
+    /* Both boxes in one row, each name on two lines. */
+    .pickers {
+      flex-wrap: nowrap;
+      gap: 8px;
+    }
+    .select {
+      flex: 1 1 0;
+      min-width: 0;
+      gap: 6px;
+      padding: 4px 10px;
+      font-size: 13px;
+      line-height: 16px;
+      white-space: normal;
+      text-wrap: balance;
+    }
+    .select .arrow {
+      margin-left: auto;
+    }
+    .compare {
+      --who: 108px; /* "Gemma 4 26B, key offered" on two lines */
+      --value: 64px;
+      --row: 40px; /* two lines, and room between two names */
+    }
+    .compare :global(.strip),
+    .compare :global(.axis) {
+      gap: 10px; /* the longer names take their room from here and not from the chart */
+    }
+    .compare :global(.who) {
+      gap: 6px;
+      font-size: 13px;
+      line-height: 16px;
+      white-space: normal;
+      text-wrap: balance;
+    }
+    .compare :global(.value span),
+    .compare :global(.amax) {
+      display: none;
+    }
+    .compare :global(.metric-head) {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .compare :global(.verdict) {
+      height: auto;
+      padding-block: 5px;
+      white-space: normal;
+    }
+  }
+  @media (max-width: 400px) {
+    .pickers {
+      gap: 4px;
+    }
+    .select {
+      gap: 4px;
+      padding-inline: 6px;
+    }
+  }
+  @media print {
+    .compare :global(.metric) {
+      break-inside: avoid;
+    }
+  }
+</style>

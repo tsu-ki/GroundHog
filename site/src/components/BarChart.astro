@@ -1,0 +1,66 @@
+---
+// One number per handler, lowest first. Gray runs up to a base, pink is what comes on top of it.
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import Mark from "./Mark.astro";
+import Missing, { type Group } from "./Missing.astro";
+import { handler } from "../data/results";
+
+interface Props {
+  title: string;
+  /** Legend: the gray part, then the pink part. */
+  parts: [string, string];
+  rows: { id: string; name?: string; value: number; base: number; text: string; note: string; range: string; tip: string }[];
+  /** A gray line through all rows, with its label. */
+  line?: { value: number; label: string };
+  missing: Group[];
+  /** Room for names such as "Gemini, key offered" on a narrow screen. */
+  long?: boolean;
+}
+const { title, parts, line, missing, long } = Astro.props;
+const rows = [...Astro.props.rows].sort((a, b) => a.value - b.value);
+const max = Math.max(line?.value ?? 0, ...rows.map((r) => r.value));
+---
+<article class="card chart">
+  <h3 class="chart-title">{title}</h3>
+
+  <div class:list={["tax", { long }]} data-grow style={line && `--base:${line.value / max}`}>
+    <div class="tax-top">
+      <div class="legend">
+        <span><i class="sq dim"></i>{parts[0]}</span>
+        <span><i class="sq pink"></i>{parts[1]}</span>
+      </div>
+      {line && (
+        <div class="plot-label">
+          <span class:list={["bare-label small", { flip: line.value / max > 0.6 }]}>{line.label}</span>
+        </div>
+      )}
+    </div>
+    <div role="list" aria-label={title} data-rows>
+    {rows.map((row, i) => {
+      const h = handler(row.id);
+      const extra = Math.max(0, row.value - row.base) / max;
+      return (
+        <div class="tax-row" role="listitem" data-family={h.family} data-tip={row.tip}>
+          <div class="name">
+            <Mark icon={h.icon} />
+            <span>{row.name ?? h.short}</span>
+          </div>
+          <div class="plot" style={`--i:${i};--base:${row.base / max};--low:${Math.min(row.value, row.base) / max};--extra:${extra};--end:${row.value / max}`}>
+            <span class="bars">
+              <span class:list={["base", { solo: extra === 0 }]}></span>
+              {extra > 0 && <span class="extra"></span>}
+            </span>
+            {line && <span class="line"></span>}
+            <span class="val">
+              <b>{row.text}</b>
+              <em>{row.note}</em>
+              <span class="sr">, {row.range}</span>
+            </span>
+          </div>
+        </div>
+      );
+    })}
+    </div>
+    <Missing groups={missing} />
+  </div>
+</article>
