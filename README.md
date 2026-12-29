@@ -6,6 +6,8 @@ groundhog sends a scripted provider's events to an LLM webhook handler and check
 
 The same harness runs as a CI check against your own handler: `groundhog run --handler-url …`.
 
+Case study, with the design decisions behind it: [mushisushi.site/projects/groundhog](https://mushisushi.site/projects/groundhog).
+
 ## Results so far
 
 Only the outbound replication slice has run. It checks the harness against a published result first ([Limbo](https://arxiv.org/abs/2609.29095)): an agent told to charge an invoice gets a gateway timeout, and the charge either committed before the timeout (O1) or commits 90 seconds later (O2). The inbound grid, which is the new part, has not run yet.
