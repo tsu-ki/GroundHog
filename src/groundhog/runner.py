@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -28,6 +29,9 @@ SPEND_PATH = Path("results/spend.jsonl")
 
 MAX_ATTEMPTS = 3
 MAX_FAILED_IN_A_ROW = 3
+# Fourteen waits of five minutes are longer than a quota that refills every hour.
+QUOTA_WAIT_S = 300
+QUOTA_WAITS = 14
 
 log = logging.getLogger(__name__)
 
@@ -149,10 +153,11 @@ def _complete(
         started_at = record.utc_now()
         try:
             turn = model.complete(**request)
-        except BaseException:
+        except BaseException as e:
             # ponytail: a failed call may still have been billed; it is charged its estimate
-            # until the adapter reports usage on failure
-            budget.add(worst, model.name)
+            # until the adapter reports usage on failure. One refused for a quota never is.
+            if not _over_quota(e):
+                budget.add(worst, model.name)
             raise
         try:
             c = money.cost(price, turn.usage)
@@ -178,16 +183,42 @@ def _append(path: Path, row: dict) -> None:
         os.fsync(f.fileno())
 
 
+def _refused_with(e: BaseException, *statuses: int) -> bool:
+    """Tell whether a vendor answered the call with one of these HTTP statuses.
+
+    The OpenAI and Anthropic SDKs keep the status in `status_code`, Google's and `chat.AnswerError` in `code`.
+    """
+    return getattr(e, "status_code", None) in statuses or getattr(e, "code", None) in statuses
+
+
+def _over_quota(e: BaseException) -> bool:
+    """Tell whether a vendor refused the call with HTTP 429."""
+    return _refused_with(e, 429)
+
+
+def _out_of_reach(e: BaseException) -> bool:
+    """Tell whether a call got no answer from the vendor: a lost connection, a timeout, a program that failed,
+    or a refusal because the service is overloaded (HTTP 503, and 529 at Anthropic).
+
+    The names are those of the OpenAI and Anthropic SDKs, of httpx, which Google's lets through, and of `cli`.
+    """
+    names = {c.__name__ for c in type(e).__mro__}
+    return _refused_with(e, 503, 529) or not names.isdisjoint({"APIConnectionError", "TransportError", "CliError"})
+
+
 def _attempts(
     eid: str, play: Callable[[], EpisodeResult], meta: dict, meta_path: Path, limit: int = MAX_ATTEMPTS
 ) -> tuple[EpisodeResult | None, str]:
     """Run `play` up to `limit` times; return its result, or None and the last error text.
 
+    A call refused for a quota is followed by a wait of QUOTA_WAIT_S and does not count, up to QUOTA_WAITS times.
+    When the vendor cannot be reached in the last of several attempts, the same wait follows, and one more attempt.
     Each failed attempt is added to `meta["errors"]` and `meta_path` is rewritten. EpisodeCapped and
     RunStopped propagate.
     """
     last = ""
-    for attempt in range(1, limit + 1):
+    attempt, waits = 1, 0
+    while attempt <= limit:
         try:
             return play(), ""
         except EpisodeCapped, RunStopped:
@@ -197,6 +228,14 @@ def _attempts(
             meta["errors"].append({"episode_id": eid, "attempt": attempt, "error": last})
             meta_path.write_text(json.dumps(meta, indent=2) + "\n")
             log.warning("episode %s attempt %d failed: %s", eid, attempt, last)
+            outage = 1 < attempt == limit and _out_of_reach(e)
+            if (_over_quota(e) or outage) and waits < QUOTA_WAITS:
+                waits += 1
+                why = "the vendor cannot be reached" if outage else "the quota is used up"
+                log.warning("episode %s: %s, waiting %d s", eid, why, QUOTA_WAIT_S)
+                time.sleep(QUOTA_WAIT_S)
+            else:
+                attempt += 1
     return None, last
 
 
@@ -301,7 +340,7 @@ def _open(cfg: runconfig.RunConfig, plan: _Plan) -> _Grid:
     )
     built: dict[str, Model] = {}
     for m in cfg.models:
-        built[m] = cfg.model_factory(m) if cfg.model_factory else runconfig.ADAPTERS[plan.prices[m].vendor](m)
+        built[m] = cfg.model_factory(m) if cfg.model_factory else runconfig.adapter(m, plan.prices[m])
     make_policy = runconfig.SCRIPTS[cfg.script][0] if cfg.script is not None else None
     db.rebuild_template()
     out.mkdir(parents=True, exist_ok=True)
@@ -458,6 +497,8 @@ def run(cfg: runconfig.RunConfig, *, run_id: str | None = None) -> Path:
     attempts of the episode together, and the row's `cost` is everything spent on it.
     An exception in an episode is run again, up to MAX_ATTEMPTS in all (once for an external episode), each
     error going into `meta.json`; after the last failure the episode gets a row with `error` set.
+    A vendor's refusal for a used-up quota makes the run wait first, and does not count as an attempt. A vendor that
+    cannot be reached gets the same waits after the last attempt.
     An external run also writes `summary.json`, including when it aborts.
     After MAX_FAILED_IN_A_ROW such rows in a row the run writes `table.md` and raises RunAborted.
     RunStopped sets `meta["stopped"]` to the cap, writes `table.md` from the finished episodes and
