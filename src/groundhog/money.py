@@ -15,7 +15,7 @@ PROJECT_CAP = 100.0  # US$
 RUN_CAP = 20.0  # US$
 EPISODE_CAP = 0.50  # US$
 
-_VENDORS = {"anthropic", "openai", "google", "xai"}
+_VENDORS = {"anthropic", "openai", "google", "xai", "openrouter", "zai", "kilo", "claude-code", "codex", "grok-build"}
 _MODEL_KEYS = {"vendor", "input_per_mtok", "output_per_mtok", "max_input_tokens"}
 
 
@@ -35,9 +35,10 @@ class RunStopped(Exception):
         self.cap = cap
 
 
-def _positive(name: str, value) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-        raise ValueError(f"{name} must be a finite number above 0, got {value!r}")
+def _price(name: str, value, *, free: bool) -> float:
+    number = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if not number or value < 0 or (value == 0 and not free):
+        raise ValueError(f"{name} must be a finite number above 0, or 0 when both prices are 0, got {value!r}")
     return float(value)
 
 
@@ -45,8 +46,8 @@ def _positive(name: str, value) -> float:
 class Price:
     """Prices in US$ per million tokens. `max_input_tokens` is the top of the quoted input tier, if any.
 
-    Raises ValueError for an unknown vendor, a price that is not a finite number above 0,
-    or a `max_input_tokens` that is not None or an int of at least 1.
+    A free model has both prices 0. Raises ValueError for an unknown vendor, a price that is not a finite number,
+    is below 0, or is 0 while the other is not, and a `max_input_tokens` that is not None or an int of at least 1.
     """
 
     vendor: str
@@ -57,8 +58,9 @@ class Price:
     def __post_init__(self):
         if self.vendor not in _VENDORS:
             raise ValueError(f"vendor must be one of {sorted(_VENDORS)}, got {self.vendor!r}")
-        self.input_per_mtok = _positive("input_per_mtok", self.input_per_mtok)
-        self.output_per_mtok = _positive("output_per_mtok", self.output_per_mtok)
+        free = self.input_per_mtok == 0 and self.output_per_mtok == 0
+        self.input_per_mtok = _price("input_per_mtok", self.input_per_mtok, free=free)
+        self.output_per_mtok = _price("output_per_mtok", self.output_per_mtok, free=free)
         cap = self.max_input_tokens
         if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 1):
             raise ValueError(f"max_input_tokens must be None or an int of at least 1, got {cap!r}")
@@ -135,7 +137,7 @@ def worst_case(price: Price, prompt_chars: int) -> float:
 
 
 class Budget:
-    """Tracks spend against the project, run and episode caps and logs each paid call to `spend_path`.
+    """Tracks spend against the project, run and episode caps and logs each call that cost something to `spend_path`.
 
     Project spend starts as the sum of `cost` over the existing file. Raises ValueError for a cap that is
     not a finite number above 0, and for a spend line whose cost is unreadable, negative or not finite.
@@ -206,7 +208,7 @@ class Budget:
             raise EpisodeCapped(f"episode {self._episode_id} would pass the {episode} cap")
 
     def add(self, cost: float, model: str) -> None:
-        """Count `cost`, then append a durable spend line.
+        """Count `cost`, then append a durable spend line when it is above 0.
 
         Raises ValueError for a negative or non-finite cost, and RuntimeError before `start_episode`.
         """
@@ -217,6 +219,10 @@ class Budget:
         self._project += cost
         self._run += cost
         self._episode += cost
+        # Runs in and outside Docker can overwrite each other's lines, and free runs are the ones that run together.
+        # ponytail: paid runs still share the file; give each run its own if two ever run at once.
+        if cost == 0:
+            return
         line = json.dumps({"run_id": self._run_id, "episode_id": self._episode_id, "model": model, "cost": cost})
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with open(self._path, "a", encoding="utf-8") as f:
