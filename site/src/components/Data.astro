@@ -1,0 +1,95 @@
+---
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import Copy from "./Copy.astro";
+import Mark from "./Mark.astro";
+import { EXPECTED_URL, HANDLER_URL, TASKS_URL } from "../data/links";
+---
+<section id="data" class="section">
+  <div class="wrap">
+    <h2 class="section-title" data-grow>Data</h2>
+    <div class="rows">
+      <div class="row">
+        <b>This page</b>
+        <span class="text">Every count, mean and range on this page as JSON, with the ids of the recordings they come from</span>
+        <a class="btn get" href="results.json" download="redeliverbench-results.json">Download<span class="sr"> the numbers of this page</span></a>
+      </div>
+      <div class="row">
+        <b>Expected table</b>
+        <span class="text">What the reference script has to score on every test</span>
+        <a class="btn get" href={EXPECTED_URL}><Mark icon="github" />GitHub<span class="sr">, the expected table</span></a>
+      </div>
+      <div class="row">
+        <b>Tests</b>
+        <span class="text">One small file per test, with the events, the fault, the checks and the expected scores</span>
+        <a class="btn get" href={TASKS_URL}><Mark icon="github" />GitHub<span class="sr">, the test files</span></a>
+      </div>
+      <div class="row">
+        <b>Harness</b>
+        <span class="text"><Copy text="uv run groundhog run --handler-url URL" />runs the webhook tests on your handler</span>
+        <a class="btn get" href={HANDLER_URL}>Guide<span class="sr"> to testing your own handler</span></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .rows {
+    border-top: 1px solid var(--color-hairline);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: var(--cols);
+    column-gap: var(--col-gap);
+    align-items: center;
+    min-height: 64px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--color-hairline);
+  }
+  .row:last-child {
+    border-bottom: 0;
+  }
+  b {
+    grid-column: 1 / 4;
+    font: 600 16px/24px var(--font-sans);
+  }
+  .text {
+    grid-column: 4 / 11;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    font: 400 16px/24px var(--font-sans);
+    color: var(--color-text-muted);
+    min-width: 0;
+  }
+  .text :global(.code) {
+    color: var(--color-text-tinted);
+  }
+  .get {
+    grid-column: 11 / 13;
+    justify-self: end;
+    height: 36px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .get :global(.mark) {
+    width: 16px;
+    height: 16px;
+  }
+  @media (max-width: 720px) {
+    .row {
+      grid-template-columns: 1fr;
+      gap: 4px;
+      justify-items: start;
+    }
+    .text :global(.code) {
+      white-space: normal;
+    }
+    b,
+    .text,
+    .get {
+      grid-column: 1 / -1;
+      justify-self: start;
+    }
+  }
+</style>

@@ -1,0 +1,11 @@
+---
+// A pictogram or a logo, in one ink and without background.
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import type { Icon } from "../data/icons";
+import { mark } from "../data/marks";
+
+interface Props {
+  icon: Icon;
+}
+---
+<Fragment set:html={mark(Astro.props.icon)} />

@@ -1,0 +1,82 @@
+---
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import { nb } from "../data/format";
+
+const rows = [
+  {
+    name: "Setup",
+    text: "Every run gets a new Postgres database and a mock shop with orders, payments, charges and emails. Within a recording one run plays at a time. Time is virtual: each service call takes 5 s, waiting takes no real time, and every write that a fault holds back lands before the grading.",
+  },
+  {
+    name: "Handlers",
+    text: "A model gets a prompt, the event or the instruction, and tools for the shop. It starts from nothing for each event and may make 12 tool calls. All models get the same prompt and the same tools. A handler of your own gets plain HTTP requests, and only its status code is read.",
+  },
+  {
+    name: "Tools",
+    text: "The charge tests run twice, without an idempotency key in the charge tool and with one. The webhook tests run with three sets of tools: the shop alone, with a lookup of the payment, and with a record of the events already processed. This page adds the three together.",
+  },
+  {
+    name: "Webhooks and faults",
+    text: "The provider delivers at least once. After a refusal that event does not come again. After a success the provider does not try again either, though a repeat already on its way still arrives. Otherwise the event comes back after 1 minute, then after 5 and then after 20 more. The shop injects the faults itself, so a write can go through and still answer with a timeout, and the test knows which of the two happened.",
+  },
+  {
+    name: "Grading",
+    text: "Each test has SQL checks for the state of the shop, and a lowest and highest count for shipments, charges, emails and cancellations. A run ends right when all of them hold. No model grades anything, and nothing a handler writes in words is read.",
+  },
+  {
+    name: "Counting",
+    text: "Each test has two variants and five repeats. That makes ten runs for each set of tools. The charge numbers of a handler come from one recording, and so do its webhook numbers, and every run that finished counts. One that reaches the spending cap counts as a wrong ending. Ranges go from the lowest to the highest repeat. Dollars use the providers’ prices on the day of the run.",
+  },
+  {
+    name: "Gaps",
+    text: "“Not measured” means that no result is on record, and that says nothing about the handler. It never counts as a failure, and the Report gives the cause of each one.",
+  },
+];
+---
+<section id="method" class="section">
+  <div class="wrap">
+    <h2 class="section-title" data-grow>Method</h2>
+    <dl class="rows">
+      {rows.map((r) => (
+        <div class="row">
+          <dt>{r.name}</dt>
+          <dd>{nb(r.text)}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+</section>
+
+<style>
+  .rows {
+    margin: 0;
+    border-top: 1px solid var(--color-hairline);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: var(--cols);
+    column-gap: var(--col-gap);
+    padding: 16px 0;
+    border-bottom: 1px solid var(--color-hairline);
+  }
+  dt {
+    grid-column: 1 / 4;
+    font: 600 16px/24px var(--font-sans);
+  }
+  dd {
+    grid-column: 4 / 11;
+    margin: 0;
+    font: 400 16px/24px var(--font-sans);
+  }
+
+  @media (max-width: 720px) {
+    .row {
+      grid-template-columns: 1fr;
+      gap: 4px;
+    }
+    dt,
+    dd {
+      grid-column: 1 / -1;
+    }
+  }
+</style>

@@ -1,0 +1,23 @@
+// Only files that the public repository holds are linked.
+export const REPO_URL = "https://github.com/tsu-ki/GroundHog";
+const FILES = `${REPO_URL}/blob/main`;
+export const DEMO_URL = `${REPO_URL}#demo-no-api-key`;
+export const HANDLER_URL = `${REPO_URL}#check-your-own-handler`;
+export const MODELS_URL = `${REPO_URL}#run-models`;
+export const TASKS_URL = `${REPO_URL}/tree/main/tasks`;
+export const EXPECTED_URL = `${FILES}/examples/oracle-table.md`;
+export const EXAMPLE_URL = `${FILES}/examples/handler.py`;
+export const LICENSE_URL = `${FILES}/LICENSE`;
+export const WRONG_NUMBER_URL = `${REPO_URL}/issues/new`;
+export const LIMBO_URL = "https://arxiv.org/abs/2609.29095";
+export const RETRYBENCH_URL = "https://arxiv.org/abs/2610.15884";
+export const FINALITY_URL = "https://arxiv.org/abs/2609.04706";
+export const ASYNC_URL = "https://arxiv.org/abs/2610.32429";
+export const ENTERPRISE_URL = "https://arxiv.org/abs/2612.01881";
+export const CONTRACT_URL = "https://arxiv.org/abs/2605.17281";
+export const IDEMPOTENCY_URL = "https://github.com/gssanjana4/idempotencybench";
+export const SHAKEDOWN_URL = "https://github.com/zennicalles/shakedown";
+export const FLUXA_URL = "https://paymentbench.fluxapay.xyz/";
+export const AGENTPAYBENCH_URL = "https://github.com/aidless/agentpaybench";
+export const PAYBENCH_URL = "https://github.com/usevandal/paybench";
+export const DOUBLE_CHARGE_URL = "https://github.com/digbijoylabs/double-charge-bench";

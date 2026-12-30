@@ -1,0 +1,61 @@
+---
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import Logo from "./Logo.astro";
+import { RECORDED } from "../data/results";
+import { LICENSE_URL, WRONG_NUMBER_URL } from "../data/links";
+---
+<footer class="footer">
+  <div class="wrap inner">
+    <div class="left">
+      <Logo />
+      <span class="small">Recorded between {RECORDED.join(" and ")}. <a href={LICENSE_URL}>PolyForm Noncommercial</a>.</span>
+    </div>
+    <div class="right">
+      <span>Does a number look wrong?</span>
+      <a class="btn btn--primary" href={WRONG_NUMBER_URL}>Tell us</a>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .footer {
+    margin-top: 120px;
+    border-top: 1px solid var(--color-hairline);
+  }
+  .inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 32px;
+    padding-top: 40px;
+    padding-bottom: 56px;
+  }
+  .left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start; /* the logo's link ends with the logo */
+    gap: 14px;
+  }
+  .left .small {
+    text-wrap: pretty;
+  }
+  .right {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    font: 400 16px/22px var(--font-sans);
+  }
+  @media (max-width: 720px) {
+    .inner,
+    .right {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+  @media print {
+    .footer {
+      break-inside: avoid; /* the end of a sheet would cut the button in two */
+    }
+  }
+</style>

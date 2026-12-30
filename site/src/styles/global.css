@@ -1,0 +1,1032 @@
+/* Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md. */
+@import "@fontsource-variable/doto/index.css";
+@import "@fontsource-variable/host-grotesk/index.css";
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/geist-mono/index.css";
+
+/* Each colour is a pair: light, dark. color-scheme picks one, so the page follows the system until the switch in the
+   header sets data-theme. */
+:root {
+  color-scheme: light dark;
+  --color-ground: light-dark(#f7f7f7, #0e0e0e);
+  --color-surface: light-dark(#ffffff, #171717);
+  --color-hairline: light-dark(#e2e2e2, #2b2b2b);
+  --color-ash: light-dark(#8e8e8e, #7c7c7c);
+  --color-text-muted: light-dark(#6e6e6e, #9b9b9b);
+  --color-text-tinted: light-dark(#666666, #9b9b9b); /* the muted text on a gray or pink ground: 4.5 to 1 there too */
+  --color-text: light-dark(#0a0a0a, #ececec);
+  --color-signal: #ff0d50;
+  --color-dim: light-dark(#d6d6d6, #3a3a3a);
+  --color-bar: light-dark(#efefef, #232323);
+  --color-ramp-2: light-dark(#b5b5b5, #5f5f5f);
+  --color-on-signal: #ffffff;
+  --color-hover: light-dark(rgba(10, 10, 10, 0.05), rgba(255, 255, 255, 0.06));
+  --color-primary-hover: light-dark(#262626, #cfcfcf);
+  --color-mark: light-dark(#000000, #ffffff);
+
+  --font-sans: "Host Grotesk Variable", system-ui, sans-serif;
+  --font-dot: "Doto Variable", ui-monospace, monospace;
+  --font-wordmark: "Geist Variable", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --radius-mark: 8px; /* every control */
+  --radius-chip: 6px; /* small chips */
+  --radius-tile: 12px; /* cards and the segmented track */
+  --page: 1200px;
+  --gutter: 24px;
+  --nav: 73px; /* the header with its line */
+  --cols: repeat(12, minmax(0, 1fr));
+  --col-gap: 24px;
+
+  --ease: cubic-bezier(0.23, 1, 0.32, 1); /* arriving */
+  --ease-grow: cubic-bezier(0, 0.7, 0.5, 1); /* bars */
+  /* beUI's spring for rows, 360/32/0.6 without overshoot. Colours and fades use the browser's own ease. */
+  --spring-rows: linear(0, 0.108, 0.3, 0.481, 0.627, 0.737, 0.816, 0.872, 0.911, 0.939, 0.958, 0.971, 0.98, 0.986, 0.99, 0.993, 1);
+  --t-quick: 160ms; /* colour, hover, leaving */
+  --t-small: 220ms; /* panels, menus, details */
+  --t-icon: 220ms; /* a sign that turns or changes its shape, the header */
+  --t-rows: 370ms; /* rows, dots, the marker of the tabs */
+  --t-long: 590ms; /* the circle of a new theme */
+  --t-grow: 500ms;
+  --t-count: 900ms; /* rolling digits */
+  --step: 50ms; /* between two bars of a chart */
+  --travel: 1; /* a small shift is multiplied by this */
+  --press: 0.97; /* the size of a control that is held down */
+}
+[data-theme="light"] {
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+[data-theme="dark"] body {
+  letter-spacing: 0.01em;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body {
+    letter-spacing: 0.01em;
+  }
+}
+/* The new theme opens as a circle over the old one, see ../components/Theme.astro. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+/* With reduced motion nothing travels: what moves is in its new place at once. Fades and colours still change slowly. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-icon: 0s;
+    --t-rows: 0s;
+    --t-long: 0s;
+    --t-grow: 0s;
+    --t-count: 0s;
+    --step: 0s;
+    --travel: 0;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+  overflow-anchor: none; /* the browser would follow the moving parts and shift the page by some pixels */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--color-ground);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img,
+svg,
+canvas {
+  display: block;
+}
+
+.wrap {
+  width: 100%;
+  max-width: calc(var(--page) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+.section {
+  --above: 120px;
+  padding-top: var(--above);
+  scroll-margin-top: 24px;
+}
+
+.section-title {
+  margin: 0 0 32px;
+  font-family: var(--font-dot);
+  font-weight: 900;
+  font-size: clamp(48px, 7vw, 72px);
+  line-height: 1;
+  letter-spacing: -0.012em;
+  transition: font-weight var(--t-count) var(--ease);
+}
+/* The weight of Doto is the size of its dots, and its width never changes: the title grows out of small dots. */
+.section-title.wait {
+  font-weight: 100;
+  transition: none;
+}
+
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-tile);
+  padding: 40px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: var(--radius-mark);
+  border: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+  font: 600 16px/20px var(--font-sans);
+  color: var(--color-text);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--t-quick) var(--ease), background-color var(--t-quick) ease;
+}
+
+/* Every control shows where the keyboard is, and none ends up behind the header. */
+:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+:is(a, button, summary, input, select, [tabindex]) {
+  scroll-margin-top: calc(var(--nav) + 16px);
+}
+.skip {
+  position: absolute;
+  top: 14px;
+  left: var(--gutter);
+  z-index: 3;
+  outline-offset: 0; /* a gap would show the logo behind it */
+}
+.skip:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+/* Text for screen readers only. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.btn:focus-visible {
+  background: var(--color-bar);
+}
+.btn--primary:focus-visible {
+  background: var(--color-primary-hover);
+}
+
+.btn:active {
+  transform: scale(var(--press));
+}
+
+.btn--primary {
+  background: var(--color-text);
+  border-color: var(--color-text);
+  color: var(--color-surface);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover {
+    background: var(--color-bar);
+  }
+  .btn--primary:hover {
+    background: var(--color-primary-hover);
+  }
+}
+
+.code {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: var(--radius-chip);
+  background: var(--color-bar);
+  font: 400 14px/20px var(--font-mono);
+  white-space: nowrap;
+}
+
+/* One digit of Doto that rolls to --n. The hidden 0 holds the place and the baseline. The text after the slash is what a
+   screen reader gets: nothing, because the number stands beside it as text. */
+.roll {
+  position: relative;
+  display: inline-block;
+  clip-path: inset(0);
+}
+.roll::before {
+  content: "0";
+  content: "0" / "";
+  visibility: hidden;
+}
+.roll::after {
+  content: "0\a 1\a 2\a 3\a 4\a 5\a 6\a 7\a 8\a 9";
+  content: "0\a 1\a 2\a 3\a 4\a 5\a 6\a 7\a 8\a 9" / "";
+  position: absolute;
+  inset: 0 0 auto;
+  white-space: pre;
+  translate: 0 calc(var(--n) * -1lh);
+  transition: translate var(--t-count) var(--ease);
+}
+.wait .roll::after {
+  translate: 0;
+  transition: none;
+}
+
+/* A code chip with its copy button. The button needs the script, so it shows only with one. */
+.cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+}
+.copy {
+  display: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: transform var(--t-quick) var(--ease), color var(--t-quick) ease;
+}
+.js .copy {
+  display: grid;
+  place-items: center;
+}
+.copy::after {
+  content: "";
+  position: absolute;
+  inset: -4px; /* a wider target than the icon */
+}
+.copy:active {
+  transform: scale(var(--press));
+}
+/* Both icons share a cell. The check is drawn while the sheets step back. */
+.copy svg {
+  grid-area: 1 / 1;
+  transition: opacity var(--t-small) ease, scale var(--t-small) var(--ease);
+}
+.copy .done,
+.copy[data-copied] .sheets {
+  opacity: 0;
+  scale: calc(1 - 0.4 * var(--travel));
+}
+.copy[data-copied] .done {
+  opacity: 1;
+  scale: 1;
+}
+.copy .done path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.copy[data-copied] .done path {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset var(--t-rows) var(--ease);
+}
+.copy[data-copied] {
+  color: var(--color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .copy:hover {
+    color: var(--color-text);
+  }
+}
+
+/* Details of a row, a cell or a point. */
+.tip {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid transparent; /* the edge of the box in a contrast theme */
+  border-radius: var(--radius-mark);
+  background: var(--color-text);
+  color: var(--color-surface);
+  font: 400 13px/18px var(--font-sans);
+  font-feature-settings: "tnum";
+  opacity: 0;
+  --from: 0 calc(3px * var(--travel)); /* beUI's distance, and its 120 ms to leave, less than to come */
+  translate: var(--from);
+  scale: calc(1 - 0.03 * var(--travel));
+  transition: opacity 120ms ease, translate 120ms ease, scale 120ms ease, display 120ms allow-discrete, overlay 120ms allow-discrete;
+}
+.tip:popover-open {
+  opacity: 1;
+  translate: 0;
+  scale: 1;
+  transition-duration: var(--t-quick);
+  transition-timing-function: var(--ease);
+}
+@starting-style {
+  .tip:popover-open {
+    opacity: 0;
+    translate: var(--from);
+    scale: calc(1 - 0.03 * var(--travel));
+  }
+}
+.tip.warm {
+  transition: none;
+}
+.tip b {
+  font-weight: 600;
+}
+.tip p {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 2px 0 0;
+  color: var(--color-ramp-2);
+}
+.tip span + span {
+  color: var(--color-surface);
+  white-space: nowrap;
+}
+
+.small {
+  font: 500 13px/16px var(--font-sans);
+  color: var(--color-text-muted);
+}
+
+.small a {
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-ash);
+  text-underline-offset: 3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .small a:hover {
+    text-decoration-color: var(--color-text);
+  }
+}
+
+/* Beside a part that plays in a loop, see live() in ../scripts/motion.ts: how to stop it, and once it is held, how to go on. */
+.hint {
+  display: none;
+}
+.hint i {
+  font-style: normal;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .js .hint {
+    display: grid;
+  }
+}
+.hint span {
+  grid-area: 1 / 1;
+  transition: opacity var(--t-quick) ease;
+}
+.hint span + span,
+[data-held] .hint span {
+  opacity: 0;
+}
+[data-held] .hint span + span {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .by-finger {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .by-mouse {
+    display: none;
+  }
+}
+
+/* Marks: one glyph per handler, test or tool, in one ink, no tile. A logo takes its own colours under the pointer and
+   wherever .lit names the thing itself. */
+@property --tint {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.mark {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--color-mark);
+  opacity: 0.5;
+  transition: color var(--t-quick) ease, opacity var(--t-quick) ease, --tint var(--t-quick) ease;
+}
+.lit .mark {
+  --tint: 1;
+  color: var(--own, var(--color-mark));
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(tr, .tax-row, .run, .strip, .select, a, button):hover .mark {
+    --tint: 1;
+    color: var(--own, var(--color-mark));
+    opacity: 1;
+  }
+}
+
+/* A tool's logo and name inside a sentence. */
+.tool {
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.tool .mark {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+
+/* A select that lies unseen over the text it chooses, so a press anywhere in the box opens the list. The script keeps the
+   text in step, see ../scripts/page.ts. */
+.select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-mark);
+  background: var(--color-surface);
+  font: 500 16px/20px var(--font-sans);
+  white-space: nowrap;
+}
+.select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  appearance: none; /* Safari ignores the height of its own select */
+  overflow: hidden; /* Safari counts a long name as part of the page's width */
+  opacity: 0;
+  font-size: 16px; /* an iPhone zooms in on less */
+  cursor: pointer;
+}
+.select:has(:focus-visible) {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+.select .arrow {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .select:hover {
+    background: linear-gradient(var(--color-hover) 0 0) var(--color-surface);
+  }
+}
+
+/* A row of choices. The script lays an inverted copy over it and cuts the copy to the chosen one, so the letters change
+   colour exactly where the marker passes. Without the script the chosen one is simply dark. */
+.segments {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-tile);
+  background: var(--color-bar);
+}
+.segment {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 0;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: transparent;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  text-align: center;
+  transition: background-color var(--t-quick) ease;
+}
+.segment .label {
+  font: 600 15px/20px var(--font-sans);
+  color: var(--color-text);
+}
+.segment .caption {
+  font: 400 12px/16px var(--font-sans);
+  color: var(--color-text-tinted);
+  text-wrap: balance;
+}
+.segments:not(.live) .active,
+.segments-over {
+  background: var(--color-text);
+}
+.segments:not(.live) .active .label,
+.segments-over .label {
+  color: var(--color-surface);
+}
+.segments:not(.live) .active .caption,
+.segments-over .caption {
+  color: var(--color-ramp-2);
+}
+.segments-over {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: inherit;
+  gap: inherit;
+  padding: inherit;
+  pointer-events: none;
+  transition: clip-path var(--t-rows) var(--spring-rows);
+}
+.segment:not(.active):focus-visible {
+  background: var(--color-hover);
+}
+/* A choice between radio buttons. The ring is on the label, because the button itself is unseen. */
+label.segment {
+  position: relative;
+}
+label.segment:has(:focus-visible),
+[data-keys] label.segment:has(:focus) {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .segment:not(.active):hover {
+    background: var(--color-hover);
+  }
+}
+
+[hidden] {
+  display: none !important; /* over the display of a grid or flex box */
+}
+/* Without scripts every view of the results shows, and nothing that only a script can work. */
+html:not(.js) {
+  .panel[hidden] {
+    display: grid !important;
+    margin-top: 24px;
+  }
+  .segments,
+  .select,
+  .pickers,
+  .choices,
+  .other {
+    display: none !important;
+  }
+}
+
+/* A table that scrolls sideways. Positioned, so hidden text inside scrolls and clips with it. */
+.scroll-x {
+  position: relative;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+.scroll-x:focus-visible {
+  outline-offset: -2px; /* the fade would cut a ring outside the box */
+}
+/* The right edge fades while there is more to scroll to. The parts of the animation stand apart, because the CSS
+   minifier joins a shorthand and its timeline into a line that browsers drop. */
+@supports (animation-timeline: scroll()) {
+  .scroll-x {
+    mask-image: linear-gradient(to left, transparent var(--more), #000 calc(var(--more) + 40px));
+    animation-name: more;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(self x);
+  }
+  @keyframes more {
+    from,
+    90% {
+      --more: 0px;
+    }
+    to {
+      --more: -40px;
+    }
+  }
+}
+@property --more {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: -40px;
+}
+
+/* Charts */
+.chart-title {
+  margin: 0 0 24px;
+  font: 700 28px/34px var(--font-sans);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.sq {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.sq.dim {
+  background: var(--color-dim);
+}
+.sq.pink,
+.sq.signal {
+  background: var(--color-signal);
+}
+.sq.ink {
+  background: var(--color-text);
+}
+.sq.ash {
+  background: var(--color-ash);
+}
+.sq.mid {
+  background: var(--color-ramp-2);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  font: 400 13px/16px var(--font-sans);
+  color: var(--color-text-muted);
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tax {
+  --name: 170px;
+  --label: 136px;
+  --cols: var(--name) minmax(0, 1fr);
+}
+/* The first column holds a test id. */
+.tax.ids {
+  --id: 30px;
+  --cols: var(--id) var(--name) minmax(0, 1fr);
+}
+.tax-top,
+.tax-row {
+  display: grid;
+  grid-template-columns: var(--cols);
+  column-gap: 12px;
+}
+.tax-top {
+  row-gap: 18px;
+  margin-bottom: 8px;
+}
+.tax-top .legend {
+  grid-column: 1 / -1;
+}
+.plot-label {
+  grid-column: -2;
+  position: relative;
+  height: 16px;
+  margin-right: var(--label);
+}
+.bare-label {
+  position: absolute;
+  top: 0;
+  left: calc(var(--base) * 100% + 8px);
+  white-space: nowrap;
+}
+.bare-label.flip {
+  left: auto;
+  right: calc((1 - var(--base)) * 100% + 8px);
+}
+.tax-row {
+  min-height: 36px;
+  align-items: center;
+}
+.tax-row .id {
+  font: 500 13px/16px var(--font-sans);
+  color: var(--color-text-muted);
+  text-align: right;
+}
+.tax-row .name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font: 500 15px/20px var(--font-sans);
+}
+.plot {
+  position: relative;
+  align-self: stretch;
+  margin-right: var(--label);
+}
+.plot > span,
+.bars > span {
+  position: absolute;
+}
+.plot .bars {
+  inset: calc(50% - 7px) 0;
+  transition: opacity var(--t-quick) ease, clip-path var(--t-grow) var(--ease-grow) calc(var(--i) * var(--step));
+  clip-path: inset(0);
+}
+.bars > span {
+  height: 14px;
+}
+.plot .base {
+  left: 0;
+  width: calc(var(--low) * 100%);
+  background: var(--color-dim);
+}
+.plot .base.solo {
+  border-radius: 0 4px 4px 0;
+}
+.plot .extra {
+  left: calc(var(--base) * 100% + 2px);
+  width: max(2px, calc(var(--extra) * 100% - 2px));
+  background: var(--color-signal);
+  border-radius: 0 4px 4px 0;
+}
+.plot .seg {
+  left: calc(var(--x) * 100%);
+  width: calc(var(--w) * 100%);
+  box-shadow: inset -1px 0 0 var(--color-surface);
+}
+.plot .seg.ink {
+  background: var(--color-text);
+}
+.plot .seg.ash {
+  background: var(--color-ash);
+}
+.plot .seg.mid {
+  background: var(--color-ramp-2);
+}
+.plot .seg.signal {
+  background: var(--color-signal);
+}
+.plot .seg.dim {
+  background: var(--color-dim);
+}
+.plot .line {
+  top: 0;
+  bottom: 0;
+  left: calc(var(--base) * 100% - 1px);
+  width: 2px;
+  background: var(--color-ash);
+  transition: scale var(--t-small) var(--ease) var(--t-grow);
+}
+.plot .val {
+  top: 50%;
+  left: calc(var(--end) * 100% + 6px);
+  z-index: 1;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 4px;
+  background: var(--color-surface);
+  white-space: nowrap;
+  transition: opacity var(--t-small) ease calc(var(--t-grow) * 0.6 + var(--i) * var(--step)); /* when the bar is almost there */
+}
+/* Before a chart is first seen: no bar, no value. The script sets this, so without it the chart is simply there. */
+.wait .bars {
+  clip-path: inset(0 100% 0 0);
+  transition: none;
+}
+.wait .line {
+  scale: 1 0;
+  transition: none;
+}
+.wait .val {
+  opacity: 0;
+  transition: none;
+}
+/* The other bars step back while one is read. Their numbers do not. */
+@media (hover: hover) and (pointer: fine) {
+  .tax:has([role="listitem"]:hover) [role="listitem"]:not(:hover) .bars {
+    opacity: 0.3;
+    transition-delay: 0s;
+  }
+}
+.plot .val b {
+  font: 600 15px/20px var(--font-sans);
+  font-feature-settings: "tnum";
+}
+.plot .val em {
+  font: 400 13px/16px var(--font-sans);
+  font-style: normal;
+  font-feature-settings: "tnum";
+  color: var(--color-text-muted);
+}
+
+/* The value has more parts, such as "18 twice, 1 unfinished, 1 right". */
+.wide {
+  --label: 208px;
+}
+
+/* Handlers with no number in a chart: quiet rows after the others. */
+.tax-missing {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-bar);
+}
+.tax-row.missing {
+  min-height: 30px;
+}
+.tax-row.missing .name {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+.tax-row.missing .mark {
+  opacity: 0.25;
+}
+.tax-row .miss {
+  font: 400 13px/16px var(--font-sans);
+  color: var(--color-text-muted);
+}
+
+/* A contrast theme replaces every background, and here a background is the number. The colours that stay are the ones
+   that fit the contrast theme, whatever was chosen on the page. */
+@media (forced-colors: active) {
+  :root {
+    color-scheme: light dark !important;
+  }
+  .sq,
+  .bars > span,
+  .plot .line {
+    forced-color-adjust: none;
+  }
+  .segments-over {
+    display: none;
+  }
+  .segment.active,
+  .segment.active * {
+    forced-color-adjust: none;
+    color: HighlightText;
+  }
+  .segment.active {
+    background: Highlight;
+  }
+}
+@media print {
+  :root {
+    color-scheme: light !important; /* no sheets full of ink */
+    --color-ground: #ffffff;
+  }
+  /* These only work on a screen. The pickers of Compare and the handler type stay, because they say what is shown. */
+  [data-theme-switch],
+  [data-contents],
+  [data-copy],
+  [data-by],
+  [data-episode],
+  [data-said],
+  .track,
+  .chapters,
+  .hint {
+    display: none !important;
+  }
+  *,
+  ::before,
+  ::after {
+    transition: none !important; /* so that nothing is printed on its way */
+    print-color-adjust: exact;
+  }
+  /* The marker lies where the tabs are on screen. */
+  .segments-over {
+    display: none;
+  }
+  .segment.active,
+  .segment.active * {
+    background: var(--color-text);
+    color: var(--color-surface);
+  }
+  .scroll-x {
+    overflow: visible;
+    mask-image: none;
+  }
+  /* A title stays with what it heads: no break after it, and none inside the part that follows. */
+  :is(h2, h3, h4, h5, .figure, .pickers) {
+    break-after: avoid;
+  }
+  :is(.chart, .figure, .segments, .pickers, .row, .cause, .item) {
+    break-inside: avoid;
+  }
+  /* The digit alone. A page break does not clip the column of ten. */
+  .roll::before {
+    counter-reset: digit var(--n);
+    content: counter(digit);
+    visibility: visible;
+  }
+  .roll::after {
+    content: none;
+  }
+}
+
+@media (max-width: 720px) {
+  :root {
+    --gutter: 16px;
+  }
+  .chart-title {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  .tax {
+    --name: 108px;
+    --label: 64px;
+  }
+  .tax-top {
+    row-gap: 12px;
+  }
+  .tax-row {
+    column-gap: 8px;
+  }
+  .tax-row .name {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .tax-row .name .mark {
+    width: 16px;
+    height: 16px;
+  }
+  .plot .val em {
+    display: none;
+  }
+  .tax.ids {
+    --id: 22px;
+  }
+  .wide {
+    --label: 108px;
+  }
+  .long {
+    --name: 126px;
+  }
+  .wide .plot .val {
+    flex-direction: column;
+    gap: 0;
+    padding: 0 4px;
+  }
+  .wide .plot .val b {
+    font-size: 13px;
+    line-height: 16px;
+  }
+  .wide .plot .val em {
+    display: block;
+  }
+  .plot .val .more {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .section {
+    --above: 88px;
+  }
+  .card {
+    padding: 20px;
+  }
+}
+
+/* A name, a bar and its value do not fit beside each other any more: the bar goes under the name. */
+@media (max-width: 360px) {
+  .tax-top,
+  .tax-row:not(.missing) {
+    --cols: minmax(0, 1fr);
+  }
+  .ids :is(.tax-top, .tax-row) {
+    --cols: var(--id) minmax(0, 1fr);
+  }
+  .tax-row .plot,
+  .plot-label {
+    grid-column: -2;
+  }
+  .tax-row .plot {
+    height: 28px;
+    margin-bottom: 8px; /* a name stands nearer to its own bar than to the one above */
+  }
+  .tax-row .miss {
+    padding: 4px 0;
+  }
+}

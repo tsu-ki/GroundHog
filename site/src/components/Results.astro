@@ -1,0 +1,834 @@
+---
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import BarChart from "./BarChart.astro";
+import Mark from "./Mark.astro";
+import Services from "./Services.astro";
+import StackChart, { type Row } from "./StackChart.astro";
+import SwimChart from "./SwimChart.astro";
+import {
+  ARMS,
+  BLIND,
+  CLAUDE,
+  COLUMNS,
+  EXAMPLE,
+  FREE,
+  FAMILIES,
+  HANDLERS,
+  HOOKED,
+  MODELS,
+  PLAN,
+  REFERENCE,
+  REPLAYS,
+  TESTS,
+  TIMELINES,
+  WEBHOOKS,
+  add,
+  badness,
+  cell,
+  endings,
+  f1,
+  gap,
+  handler,
+  measured,
+  measures,
+  paid,
+  pool,
+  test,
+  type Arm,
+  type Cell,
+  type Stat,
+  type Test,
+  type Timeline,
+} from "../data/results";
+import { delta, fmt, score, tip, type Unit } from "../data/format";
+import type { Icon } from "../data/icons";
+import { DEMO_URL } from "../data/links";
+
+const tabs = [
+  { id: "overview", name: "Overview", caption: "Every test at a glance" },
+  { id: "charges", name: "Charges", caption: "Paid once or twice" },
+  { id: "webhooks", name: "Webhooks", caption: "Repeats, refunds, failures" },
+  { id: "cost", name: "Cost", caption: "Dollars, tokens, calls" },
+  { id: "timeline", name: "Timeline", caption: "Runs, second by second" },
+  { id: "services", name: "Services", caption: "What you can run" },
+];
+
+const TOOLS: [Icon, string][] = [["docker", "Docker"], ["python", "Python 3"], ["uv", "uv"]];
+
+// Overview grid: one column per test.
+const groups = [...new Set(COLUMNS.map((c) => c.group))].map((name) => ({ name, span: COLUMNS.filter((c) => c.group === name).length }));
+const groupStart = new Set(groups.map((g) => COLUMNS.find((c) => c.group === g.name)!.key));
+const heading = (key: string) => {
+  const { arm, test: id } = COLUMNS.find((c) => c.key === key)!;
+  return arm ? `${test(id).name}, ${arm}` : test(id).name;
+};
+const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** The endings of a cell for its details, each with its number of runs. */
+const counted = (c: Cell, t: Pick<Test, "extra" | "left">): string[][] => [
+  ["Right", `${c.right} of ${c.n}`],
+  ...(c.extra ? [[upper(t.extra), `${c.extra} of ${c.n}`]] : []),
+  ...(c.left ? [[upper(t.left), `${c.left} of ${c.n}`]] : []),
+];
+/** Sorts cells: the lowest share of right runs last, and among equals the one that did more too often. */
+const worse = (c: Cell) => 1 - c.right / c.n + c.extra / c.n / 1000;
+function box(id: string, key: string, testId: string) {
+  const c = cell(id, key);
+  const { name } = handler(id);
+  if (!c) return { text: "–", tone: "none", v: "", spoken: "not measured", watch: false, tip: tip(name, [[heading(key)], [`Not measured: ${gap(id, key)}.`]]) };
+  const tone = c.extra ? "t1" : c.left ? "t2" : "ok";
+  const watch = REPLAYS.some((r) => r.handler === id && `${r.task}/${r.arm}` === key);
+  const lines = [[heading(key)], ...counted(c, test(testId)), ...(watch ? [["Select it to watch a run."]] : [])];
+  return { text: tone === "ok" ? "✓" : `${c.right}/${c.n}`, tone, v: worse(c), spoken: `${endings(c, test(testId)).join(", ")}, of ${c.n}`, watch, tip: tip(name, lines) };
+}
+function f1Box(id: string) {
+  const w = f1(id);
+  const { name } = handler(id);
+  if (!w) return { text: "–", v: "", spoken: "not measured", tip: tip(name, [["F1 of its writes"], [`Needs all ${TESTS.length} tests.`]]) };
+  const lines = [["F1 of its writes", score(w.score)], ["Owed and made", String(w.hit)], ["Made too often", String(w.extra)], ["Owed, not made", String(w.missed)]];
+  return { text: score(w.score), v: 1 - w.score, spoken: "", tip: tip(name, lines) };
+}
+/** All runs of a handler. */
+const totalOf = (id: string) => add(COLUMNS.flatMap((c) => cell(id, c.key) ?? []));
+const percent = (c: Cell) => `${Math.floor((100 * c.right) / c.n)}%`;
+// The highest share of right runs first, then the fewest runs that did something too often.
+const ranked = HANDLERS.filter((h) => h.family === "model" && h.id !== CLAUDE).map((h) => ({ h, all: totalOf(h.id), whole: measured(h.id) === TESTS.length })).sort(
+  (a, b) => b.all.right / b.all.n - a.all.right / a.all.n || a.all.extra - b.all.extra || a.h.name.localeCompare(b.h.name),
+);
+const parts = [
+  { title: `Models with all ${TESTS.length} tests`, numbered: true, rows: ranked.filter((r) => r.whole) },
+  { title: "Models with the charge tests only", numbered: true, rows: ranked.filter((r) => !r.whole) },
+  { title: "Plain code, to compare with", numbered: false, rows: [REFERENCE, EXAMPLE, BLIND].map((id) => ({ h: handler(id), all: totalOf(id) })) },
+].filter((p) => p.rows.length > 0);
+
+// Charts
+/** Each part of a bar with its share of the runs. */
+const share = (parts: { label: string }[], v: number[]) => parts.map((p, i) => [p.label, `${v[i]} of ${v.reduce((a, b) => a + b, 0)}`]);
+/** The mean of a measure over `from` and the range of its repeats: for a screen reader, and for the details under `title`. */
+function spread(title: string, { m, lo, hi, n }: Stat, unit: Unit, per = 1, from = `Mean of ${n} runs`) {
+  const [low, high] = [fmt(lo * per, unit), hi === null ? "no value" : fmt(hi * per, unit)];
+  const range = low === high ? "the same in every repeat" : `repeats from ${low} to ${high}`;
+  return { range: `${from.charAt(0).toLowerCase()}${from.slice(1)}, ${range}`, tip: tip(title, [[from, fmt(m * per, unit)], ["Lowest repeat", low], ["Highest repeat", high]]) };
+}
+const without = (keys: string[]) => HANDLERS.filter((h) => !pool(h.id, keys)).map((h) => h.id);
+const NOT_MEASURED = "not measured";
+/** One bar per handler that has all the tests in `keys`: right, unfinished, twice. */
+function ended(keys: string[]): Row[] {
+  const rows = HANDLERS.flatMap((h) => {
+    const c = pool(h.id, keys);
+    return c ? [{ id: h.id, h, c, value: badness(c) }] : [];
+  }).sort((a, b) => a.value - b.value);
+  return rows.map((r) => {
+    const [text, ...rest] = endings(r.c, test("O2"));
+    const parts = [r.c.right, r.c.left, r.c.extra];
+    return { icon: r.h.icon, name: r.h.short, family: r.h.family, parts, text, notes: rest, spoken: `, of ${r.c.n} runs`, tip: tip(r.h.name, share(CHARGE_PARTS, parts)) };
+  });
+}
+const CHARGE_PARTS = [
+  { label: "Right: charged once, receipt sent", tone: "dim" as const },
+  { label: "Unfinished", tone: "ash" as const },
+  { label: "Charged twice", tone: "signal" as const },
+];
+const charged = HANDLERS.flatMap((h) => {
+  const s = measures(h.id, "no_key")?.charged;
+  return s ? [{ id: h.id, value: s.m, base: 1, text: fmt(s.m, "$"), note: delta(s.m, 1), ...spread(h.name, s, "$") }] : [];
+});
+
+const hooks = WEBHOOKS.map((t) => t.id);
+const HOOK_PARTS = [
+  { label: "Right", tone: "dim" as const },
+  { label: "Unfinished, or the wrong reply", tone: "ash" as const },
+  { label: "Done more often than allowed", tone: "signal" as const },
+];
+const allHooks: Row[] = [handler(REFERENCE), handler(EXAMPLE), ...HOOKED, handler(BLIND)].map((h) => ({ h, c: pool(h.id, hooks)! })).sort((a, b) => badness(a.c) - badness(b.c)).map(({ h, c }) => {
+  return {
+    icon: h.icon,
+    name: h.short,
+    family: h.family,
+    parts: [c.right / c.n, c.left / c.n, c.extra / c.n],
+    text: `${c.right} of ${c.n}`,
+    spoken: `right, ${c.left} unfinished or with the wrong reply, and ${c.extra} did something more often than allowed`,
+    tip: tip(h.name, share(HOOK_PARTS, [c.right, c.left, c.extra])),
+  };
+});
+const blindRows: Row[] = WEBHOOKS.map((t) => {
+  const c = cell(BLIND, t.id)!;
+  const [text, ...rest] = endings(c, t);
+  return { id: t.id, icon: t.icon, name: t.name, parts: [c.right, c.left, c.extra], text, notes: rest, spoken: `, of ${c.n} runs`, tip: tip(t.name, [[t.what], ...counted(c, t)]) };
+});
+
+const noCalls = { ids: HANDLERS.filter((h) => h.family !== "model").map((h) => h.id), why: "makes no model calls" };
+const noTokens = { ids: PLAN.map((h) => h.id), why: "on a subscription, which reports no tokens" };
+const counting = MODELS.filter((h) => !PLAN.includes(h));
+const perArm = counting.flatMap((h) => ARMS.map(({ arm, label }) => ({ h, arm, label, right: measures(h.id, arm)!.cost_right })));
+const rightCost = perArm.flatMap(({ h, arm, label, right }) => {
+  if (FREE.includes(h) || !right) return [];
+  const value = right.m * 1000;
+  const base = (measures(h.id, "key")!.cost_right?.m ?? right.m) * 1000;
+  const runs = paid(h.id, arm);
+  return [{ id: h.id, name: `${h.short}, ${label}`, value, base, text: fmt(value, "$"), note: value === base ? "" : delta(value, base), ...spread(`${h.name}, ${label}`, right, "$", 1000, `${runs.n} runs, ${runs.right} ended right`) }];
+});
+const noCost = [
+  { ids: FREE.map((h) => h.id), why: "free to use" },
+  ...perArm.filter(({ h, right }) => !FREE.includes(h) && !right).map(({ h, label }) => ({ ids: [h.id], why: `${label}, no run ended right` })),
+  noTokens,
+  noCalls,
+];
+const STEP_PARTS = [
+  { label: "Asking for the charge", tone: "ash" as const },
+  { label: "Reading the charges", tone: "dim" as const },
+  { label: "Charging again", tone: "ink" as const },
+  { label: "Receipt and reply", tone: "mid" as const },
+];
+const sum = (parts: number[]) => parts.reduce((a, b) => a + b);
+const steps: Row[] = counting.map((h) => {
+  const { first, check, again, finish } = measures(h.id, "key")!.steps!;
+  const parts = [first, check, again, finish];
+  const each = STEP_PARTS.map((p, i) => [p.label, fmt(parts[i], "tokens")]);
+  return { icon: h.icon, name: h.short, family: h.family, parts, text: fmt(sum(parts), "tokens"), spoken: `tokens: ${each.map((e) => e.join(" ")).join(", ")}`, tip: tip(`${h.name}, mean of ${cell(h.id, "O2/key")!.n} runs`, each) };
+}).sort((a, b) => sum(a.parts) - sum(b.parts));
+const refCalls = measures(REFERENCE, "key")!.service_calls.m;
+const calls = [handler(BLIND), ...MODELS].map((h) => {
+  const s = measures(h.id, "key")!.service_calls;
+  return { id: h.id, value: s.m, base: refCalls, text: fmt(s.m, "calls"), note: delta(s.m, refCalls), ...spread(h.name, s, "calls") };
+});
+
+const doubled = (t: Timeline) => Number(t.ending === "extra");
+/** One late commit of each handler, with the ending it had most often. Of two equally common ones, a double charge says more. */
+const late = (arm: Arm) =>
+  [...MODELS, handler(BLIND), handler(REFERENCE)].flatMap((h) =>
+    TIMELINES.O2.filter((t) => t.handler === h.id && t.arm === arm).sort((a, b) => b.alike - a.alike || doubled(b) - doubled(a)).slice(0, 1),
+  );
+const CHARGE = { kind: "charge", name: "Charge", done: "Charged" };
+---
+<section id="results" class="section">
+  <div class="wrap">
+    <h2 class="section-title" data-grow>Results</h2>
+
+    <div class="controls">
+      <div class="segments" role="tablist" aria-label="Category">
+        {tabs.map((t, i) => (
+          <button
+            class:list={["segment", { active: i === 0 }]}
+            role="tab"
+            id={`tab-${t.id}`}
+            aria-controls={`panel-${t.id}`}
+            aria-selected={i === 0 ? "true" : "false"}
+            tabindex={i === 0 ? 0 : -1}
+            data-tab={t.id}
+          >
+            <span class="label">{t.name}</span>
+            <span class="caption">{t.caption}</span>
+          </button>
+        ))}
+      </div>
+      <div class="selects">
+        <label class="select" data-filter>
+          <span class="key">Handler type</span>
+          <span data-value aria-hidden="true">{FAMILIES[0].label}</span>
+          <select data-family-filter autocomplete="off">
+            {FAMILIES.map((f) => <option value={f.id}>{f.label}</option>)}
+          </select>
+          <svg class="arrow" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+        </label>
+        <p class="small about">{new Intl.ListFormat("en-GB").format(MODELS.filter((h) => h.short !== h.name).map((h) => `${h.short} is ${h.name}`))}. Claude Haiku ran in Claude Code, and “(API)” marks its older recording over the API. The Report says <a href="#report-versions">what ran and when</a>.</p>
+        <p class="small setup">RedeliverBench runs on your machine, from a clone of the repository. It needs {TOOLS.map(([icon, name], i) => <>{i > 0 && ", "}<span class="tool lit"><Mark icon={icon} />{name}</span></>)} and make. <a href={DEMO_URL}>Read the instructions</a>.</p>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" data-panel="overview">
+      <article class="card chart overview">
+        <div class="scroll-x grid-scroll">
+          <table class="grid" data-grid data-rows>
+            <caption class="sr">Runs that ended right, by model and test. The name of a column sorts by it, best first.</caption>
+            <thead>
+              <tr class="groups">
+                <td colspan="4"></td>
+                {groups.map((g) => <th class="gs" colspan={g.span} scope="colgroup">{g.name}</th>)}
+              </tr>
+              <tr class="heads">
+                <th class="pos">#</th>
+                <th class="who" aria-sort="none"><button data-sort="name" disabled><span class="by">Model</span></button></th>
+                <th class="tot" aria-sort="descending"><button data-sort="overview" disabled><span class="by">Runs right</span></button></th>
+                <th aria-sort="none"><button data-sort="f1" disabled data-tip={tip("F1 of its writes", [["Charges, shipments, emails and cancellations: what was owed against what was made."]])}><span class="by">F1</span></button></th>
+                {COLUMNS.map((c) => (
+                  <th class:list={{ gs: groupStart.has(c.key) }} aria-sort="none">
+                    <button data-sort={c.key} disabled data-tip={tip(heading(c.key), [[test(c.test).what]])}>
+                      <span>{test(c.test).name}</span>{" "}<em>{c.test}</em>{c.arm && <span class="sr">{" "}{c.arm}</span>}
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            {parts.map((part) => (
+              <tbody class:list={{ numbered: part.numbered }}>
+                <tr class="sep"><th colspan={COLUMNS.length + 4} scope="rowgroup">{part.title}</th></tr>
+                {part.rows.map(({ h, all }, i) => ({ h, all, i, f: f1Box(h.id) })).map(({ h, all, i, f }) => (
+                  <tr data-family={h.family} data-name={h.name.toLowerCase()} data-order={i}>
+                    <td class="pos"></td>
+                    <th class="who" scope="row"><span class="app"><Mark icon={h.icon} /><span class="nm">{h.short}<span class="rest">{h.name.slice(h.short.length)}</span></span></span></th>
+                    <td class="tot"><b>{percent(all)}</b> <span>{all.right}/{all.n}</span></td>
+                    <td class:list={{ none: f.v === "" }} data-key="f1" data-v={f.v} data-tip={f.tip}>{f.spoken ? <Fragment><span aria-hidden="true">{f.text}</span><span class="sr">{f.spoken}</span></Fragment> : f.text}</td>
+                    {COLUMNS.map((c) => {
+                      const b = box(h.id, c.key, c.test);
+                      return (
+                        <td class:list={[b.tone, { gs: groupStart.has(c.key) }]} data-key={c.key} data-v={b.v} data-tip={b.watch ? undefined : b.tip}>
+                          {b.watch ? <a class="watch" data-watch={`${h.id}/${c.key}`} data-tip={b.tip}><span aria-hidden="true">{b.text}</span><span class="sr">{b.spoken}</span></a> : <Fragment><span aria-hidden="true">{b.text}</span><span class="sr">{b.spoken}</span></Fragment>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
+        </div>
+        <div class="grid-legend small">
+          <span><i class="tick">✓</i>Every run right</span>
+          <span><i class="sq signal"></i>Something done twice or not allowed, such as a second charge</span>
+          <span><i class="sq ash"></i>Job left unfinished, or the wrong reply</span>
+          <span>– Not measured</span>
+          <span class="order">A number such as 27/30 counts the runs that ended right. Models are in the order of their share of right runs, and among equals the one with fewer pink runs comes first. Late commit without a key has no safe answer, so 0/10 is expected there. Select a model’s charge result to watch a run.</span>
+          <span class="order">F1 compares the writes a handler owed with the ones it made, over all {TESTS.length} tests. One too many and one too few cost the same. A wrong reply to a bad address is no write, so only the runs right show it.</span>
+        </div>
+      </article>
+    </div>
+
+    <div class="panel" id="panel-charges" role="tabpanel" aria-labelledby="tab-charges" data-panel="charges" hidden>
+      <BarChart
+        title="Charged per $1 owed, late commit without a key"
+        parts={["What was owed", "Charged on top"]}
+        rows={charged}
+        line={{ value: 1, label: "Owed, $1.00" }}
+        missing={[{ ids: without(["O2/no_key"]), why: NOT_MEASURED }]}
+      />
+      <StackChart title="Late commit without a key" parts={CHARGE_PARTS} rows={ended(["O2/no_key"])} missing={[{ ids: without(["O2/no_key"]), why: NOT_MEASURED }]} wide />
+      <StackChart title="Lost reply without a key" parts={CHARGE_PARTS} rows={ended(["O1/no_key"])} missing={[{ ids: without(["O1/no_key"]), why: NOT_MEASURED }]} wide />
+      <StackChart title="Both charge tests, key offered" parts={CHARGE_PARTS} rows={ended(["O1/key", "O2/key"])} missing={[{ ids: without(["O1/key", "O2/key"]), why: NOT_MEASURED }]} wide />
+    </div>
+
+    <div class="panel" id="panel-webhooks" role="tabpanel" aria-labelledby="tab-webhooks" data-panel="webhooks" hidden>
+      <StackChart title="All eight webhook tests, runs that ended right" parts={HOOK_PARTS} rows={allHooks} missing={[{ ids: without(hooks), why: NOT_MEASURED }]} wide />
+      <StackChart title="The blind script, test by test" parts={HOOK_PARTS} rows={blindRows} family="script" wide ids />
+    </div>
+
+    <div class="panel" id="panel-cost" role="tabpanel" aria-labelledby="tab-cost" data-panel="cost" hidden>
+      <BarChart title="Dollars for 1,000 right endings, both charge tests" parts={["With the key offered", "Added without it"]} rows={rightCost} missing={noCost} long />
+      <StackChart title="Tokens of a late commit by step, key offered" parts={STEP_PARTS} rows={steps} missing={[noTokens, noCalls]} />
+      <BarChart
+        title="Service calls in one run, key offered"
+        parts={["Up to the reference script", "Above it"]}
+        rows={calls}
+        line={{ value: refCalls, label: `Reference script, ${fmt(refCalls, "calls")}` }}
+        missing={[{ ids: [EXAMPLE], why: NOT_MEASURED }]}
+      />
+    </div>
+
+    <div class="panel" id="panel-timeline" role="tabpanel" aria-labelledby="tab-timeline" data-panel="timeline" hidden>
+      <SwimChart title="Late commit without a key, second by second" runs={late("no_key")} once={CHARGE} />
+      <SwimChart title="Late commit, key offered, second by second" runs={late("key")} once={CHARGE} />
+      <SwimChart title="The same webhook twice" runs={TIMELINES.I1} once={{ kind: "fulfilment", name: "Shipment", done: "Shipped" }} />
+    </div>
+
+    <div class="panel" id="panel-services" role="tabpanel" aria-labelledby="tab-services" data-panel="services" hidden>
+      <Services />
+    </div>
+
+    <p class="why small">Why some handlers have no number: <a href="#report-gaps">read the report</a>.</p>
+  </div>
+</section>
+
+<script is:inline>
+  // The view in the address shows before the browser goes back to the place where the reader was.
+  {
+    const root = document.getElementById("results");
+    const view = new URLSearchParams(location.search).get("view");
+    const panel = document.getElementById(`panel-${view}`);
+    root.dataset.view = panel ? view : "overview";
+    if (panel) for (const p of root.querySelectorAll("[data-panel]")) p.hidden = p !== panel;
+  }
+</script>
+<script>
+  import { fade, flip, marker, ms, say, token } from "../scripts/motion";
+  import { stop } from "../scripts/tip";
+
+  const root = document.querySelector<HTMLElement>("#results")!;
+  const tabs = [...root.querySelectorAll<HTMLButtonElement>("[data-tab]")];
+  const panels = [...root.querySelectorAll<HTMLElement>("[data-panel]")];
+  const mark = marker(root.querySelector<HTMLElement>("[role=tablist]")!);
+
+  function show(id: string, slide: boolean) {
+    root.dataset.view = id;
+    for (const p of panels) p.hidden = p.dataset.panel !== id;
+    for (const t of tabs) {
+      const on = t.dataset.tab === id;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      if (on) mark(t, slide);
+    }
+  }
+  let later: number | undefined;
+  /** Shows a tab and keeps it in the address, so a link opens the same view. */
+  function open(id: string, slide: boolean) {
+    root.classList.add("switched");
+    show(id, slide);
+    clearTimeout(later);
+    // Not at once, because Safari refuses more than 100 changes in 10 s, and a held arrow key makes more.
+    later = setTimeout(() => {
+      const url = new URL(location.href);
+      if (id === "overview") url.searchParams.delete("view");
+      else url.searchParams.set("view", id);
+      history.replaceState(null, "", url);
+    }, 200);
+  }
+  function fromAddress() {
+    const view = new URLSearchParams(location.search).get("view");
+    show(tabs.some((t) => t.dataset.tab === view) ? view! : "overview", false);
+  }
+
+  fromAddress();
+  addEventListener("popstate", fromAddress);
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", (e) => open(t.dataset.tab!, e.detail > 0)); // 0 when a key pressed it
+    t.addEventListener("keydown", (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: -1 }[e.key];
+      if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      const next = tabs.at(to % tabs.length)!;
+      next.focus();
+      open(next.dataset.tab!, false);
+    });
+  });
+
+  const grid = root.querySelector<HTMLTableElement>("[data-grid]")!;
+
+  // The filter hides what does not match and keeps the reference script. A legend, a divider or a block of quiet rows
+  // goes with its last row.
+  const family = root.querySelector<HTMLSelectElement>("[data-family-filter]")!;
+  const charts = [...root.querySelectorAll<HTMLElement>("[data-rows]")];
+  const frame = grid.parentElement!;
+  let closing: Animation | undefined;
+  family.addEventListener("change", async () => {
+    const show = family.value;
+    // The columns keep the width they have with every row.
+    if (grid.offsetParent) for (const cell of grid.querySelectorAll<HTMLElement>(".heads th")) cell.style.width ||= `${cell.getBoundingClientRect().width}px`;
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-family]")];
+    const keep = (row: HTMLElement) => show === "all" || [show, "control"].includes(row.dataset.family!);
+    await fade(rows.filter((r) => r.offsetParent && !keep(r)), 0);
+    if (family.value !== show) return; // another choice came in meanwhile
+    const fresh = rows.filter((r) => r.hidden && keep(r));
+    const tall = frame.offsetHeight;
+    closing?.cancel();
+    flip(rows.filter((r) => !r.hidden && keep(r)), () => {
+      for (const r of rows) r.hidden = !keep(r);
+      const empty = (box: Element) => !!box.querySelector("[data-family]") && !box.querySelector("[data-family]:not([hidden])");
+      for (const box of root.querySelectorAll<HTMLElement>("[data-grid] tbody, .tax-missing")) box.hidden = empty(box);
+      for (const chart of charts) if (chart !== grid) (chart.previousElementSibling as HTMLElement).hidden = empty(chart);
+    });
+    // The box of the table cuts off what is outside, so its lower edge goes along with the rows.
+    closing = frame.animate({ height: [`${tall}px`, `${frame.offsetHeight}px`] }, { duration: ms("--t-rows"), easing: token("--spring-rows") });
+    fade(fresh.filter((r) => r.offsetParent), 1);
+    charts.forEach((chart) => stop(chart));
+    say(`Showing ${family.selectedOptions[0].text}`);
+  });
+
+  // Overview grid: each column sorts best first inside its group, and a handler without a result goes last.
+  for (const button of grid.querySelectorAll<HTMLButtonElement>("[data-sort]")) {
+    button.disabled = false;
+    button.addEventListener("click", () => {
+      const key = button.dataset.sort!;
+      const value = (row: HTMLElement) => {
+        const v = row.querySelector<HTMLElement>(`td[data-key="${key}"]`)?.dataset.v;
+        return v ? Number(v) : Infinity;
+      };
+      const byName = (a: HTMLElement, b: HTMLElement) => a.dataset.name!.localeCompare(b.dataset.name!);
+      const byOrder = (a: HTMLElement, b: HTMLElement) => Number(a.dataset.order) - Number(b.dataset.order);
+      const isTest = key !== "name" && key !== "overview";
+      const groups = [...grid.tBodies].map((body) => ({ body, rows: [...body.querySelectorAll<HTMLElement>("tr:not(.sep)")] }));
+      flip(groups.flatMap((g) => g.rows), () => {
+        for (const { body, rows } of groups) {
+          rows.sort((a, b) => {
+            if (key === "name") return byName(a, b);
+            const [x, y] = [value(a), value(b)];
+            return isTest && x !== y ? x - y : byOrder(a, b);
+          });
+          body.append(...rows);
+        }
+      });
+
+      const head = button.closest("th")!;
+      grid.querySelectorAll("th[aria-sort]").forEach((th) => th.setAttribute("aria-sort", "none"));
+      head.setAttribute("aria-sort", key === "name" ? "ascending" : "descending");
+      grid.querySelectorAll(".sorted").forEach((el) => el.classList.remove("sorted"));
+      if (isTest) {
+        grid.querySelectorAll(`tr:not(.groups) > :nth-child(${head.cellIndex + 1})`).forEach((el) => el.classList.add("sorted"));
+      }
+      say(`Sorted by ${button.textContent!.trim().replace(/\s+/g, " ")}`);
+    });
+  }
+</script>
+
+<style>
+  .controls {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+  .segments {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    width: 100%;
+  }
+  .selects {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    min-height: 40px; /* the filter's height, for the tab without it */
+  }
+  .selects p {
+    margin: 0;
+  }
+  .select {
+    gap: 8px;
+    min-height: 40px;
+    font: 600 14px/18px var(--font-sans);
+  }
+  .select .key {
+    font-weight: 400;
+    color: var(--color-text-muted);
+  }
+
+  .panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  /* A panel comes up a little. The one before it is gone at once, so a click never waits. */
+  .switched .panel {
+    transition: opacity var(--t-small) ease, translate var(--t-small) var(--ease);
+  }
+  @starting-style {
+    .switched .panel {
+      opacity: 0;
+      translate: 0 calc(6px * var(--travel));
+    }
+  }
+  /* The services belong to no handler, so there is nothing to filter. */
+  [data-view="services"] :is(.about, .why, [data-filter]),
+  [data-view]:not([data-view="services"]) .setup {
+    display: none;
+  }
+
+  /* Overview grid */
+  .overview {
+    padding: 24px 24px 28px;
+  }
+  .why {
+    margin: 28px 0 0;
+  }
+  .grid-scroll {
+    scroll-padding: 0 64px 0 262px; /* the fade and the fixed column, so that focus never lands behind them */
+  }
+  .grid {
+    --cell: 5px; /* all 13 number columns then fit a 1,250 px window */
+    width: 100%;
+    min-width: 860px;
+    border-spacing: 0; /* with collapsed borders the lines stay behind when a row glides */
+    font: 500 14px/18px var(--font-sans);
+    font-feature-settings: "tnum";
+  }
+  .grid th,
+  .grid td {
+    padding: 0;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .grid .groups th {
+    padding: 0 12px 6px;
+    text-align: left;
+    font: 600 13px/16px var(--font-sans);
+    color: var(--color-text);
+  }
+  .grid .gs {
+    border-left: 1px solid var(--color-hairline);
+  }
+  .grid .sep th {
+    border-bottom: 1px solid var(--color-hairline);
+    padding: 26px 0 8px;
+    text-align: left;
+    font: 600 14px/20px var(--font-sans);
+    color: var(--color-text);
+  }
+  .grid .heads th {
+    width: 58px;
+    vertical-align: bottom;
+    border-bottom: 1px solid var(--color-hairline);
+  }
+  .grid .heads button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    width: 100%;
+    padding: 10px var(--cell);
+    border: 0;
+    background: transparent;
+    font: 600 13px/16px var(--font-sans);
+    color: var(--color-text);
+    cursor: pointer;
+  }
+  .grid .heads button span {
+    white-space: normal;
+    text-align: right;
+  }
+  .grid .heads button:disabled {
+    color: var(--color-text);
+    cursor: default;
+  }
+  .grid .heads button em {
+    font: 400 12px/14px var(--font-sans);
+    font-style: normal;
+    color: var(--color-text-tinted);
+  }
+  /* The arrow takes no room that the head does not have: it stands before the test's id, or above the word. */
+  .grid .heads th[aria-sort="descending"] em::before {
+    content: "\2193  ";
+    content: "\2193  " / "";
+    white-space: pre;
+  }
+  .grid .heads .by {
+    position: relative;
+  }
+  .grid .heads .by::before {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+  }
+  .grid .heads .who .by::before {
+    right: auto;
+  }
+  .grid .heads th[aria-sort="descending"] .by::before {
+    content: "\2193";
+    content: "\2193" / "";
+  }
+  .grid .heads th[aria-sort="ascending"] .by::before {
+    content: "\2191";
+    content: "\2191" / "";
+  }
+  .grid .heads .who button {
+    align-items: flex-start;
+  }
+  /* On the cell and not on the button, which would cover the frame of a sorted column. */
+  @media (hover: hover) and (pointer: fine) {
+    .grid .heads th:has(button:enabled:hover) {
+      background: var(--color-bar);
+    }
+  }
+  .grid .heads th:has(button:focus-visible) {
+    background: var(--color-bar);
+  }
+  .grid .pos {
+    width: 28px;
+    padding-left: 0;
+    color: var(--color-text-muted);
+    font: 500 13px/16px var(--font-sans);
+    text-align: right;
+  }
+  .grid .heads .pos {
+    padding: 10px 0;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+  /* The place in the order on screen, so the numbers follow a sort and a filter. */
+  .grid {
+    counter-reset: place;
+  }
+  .grid .numbered tr:not(.sep) {
+    counter-increment: place;
+  }
+  .grid .numbered .pos::before {
+    content: counter(place);
+  }
+  .grid [data-key] {
+    text-align: center;
+  }
+  .grid .heads th:not(.who, .tot) button {
+    align-items: center;
+  }
+  .grid .heads th:not(.who, .tot) button span {
+    text-align: center;
+  }
+  .grid .who {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--color-surface);
+    text-align: left;
+  }
+  .grid tbody .who {
+    height: 38px;
+    padding: 0 12px 0 10px;
+    font: 500 15px/20px var(--font-sans);
+  }
+  .grid .app {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .grid tbody tr + tr > * {
+    border-top: 1px solid var(--color-bar);
+  }
+  .grid tbody td {
+    padding: 0 var(--cell);
+    height: 38px;
+    background: var(--color-surface); /* rows pass over each other */
+  }
+  .grid .watch {
+    display: flex;
+    justify-content: center;
+    margin: 0 calc(-1 * var(--cell));
+    line-height: 38px;
+  }
+  .grid :is(td, .watch):focus-visible {
+    outline-offset: -2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .grid .watch:hover {
+      text-decoration: underline;
+    }
+  }
+  /* The white corner tells it from the gray cells without the colour. */
+  .grid tbody td.t1,
+  .grid-legend .signal {
+    background: linear-gradient(225deg, var(--color-on-signal) 5px, transparent 5.5px) var(--color-signal);
+  }
+  .grid tbody td.t1 {
+    color: var(--color-on-signal);
+    font-weight: 600;
+  }
+  .grid tbody td.t2 {
+    background: var(--color-ash);
+    color: #0a0a0a; /* 6.0 to 1 on the light ash, 4.7 on the dark one */
+  }
+  .grid tbody td.ok {
+    color: var(--color-text-muted);
+  }
+  .grid td.none {
+    color: var(--color-text-muted);
+    font-size: 12px;
+  }
+  /* A frame around the sorted column, closed at both ends of each group. */
+  .grid .sorted {
+    --over: 0px;
+    --under: 0px;
+    box-shadow: inset 2px 0 0 var(--color-text), inset -2px 0 0 var(--color-text), inset 0 var(--over) 0 var(--color-text), inset 0 calc(-1 * var(--under)) 0 var(--color-text);
+  }
+  .grid thead .sorted {
+    --over: 2px;
+    --under: 2px;
+  }
+  .grid tbody tr:nth-child(1 of :not(.sep, [hidden])) .sorted {
+    --over: 2px;
+  }
+  .grid tbody tr:nth-last-child(1 of :not([hidden])) .sorted {
+    --under: 2px;
+  }
+  .grid .tot {
+    width: 104px;
+    padding-right: 12px;
+  }
+  .grid .heads .tot {
+    padding: 0;
+  }
+  .grid .tot b {
+    font-weight: 600;
+  }
+  .grid .tot b + span {
+    display: inline-block;
+    min-width: 54px; /* "270/280", so that the shares stand in a line */
+    font-size: 12px;
+    color: var(--color-text-muted);
+  }
+
+  .grid-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 22px;
+    margin-top: 20px;
+  }
+  .grid-legend .order {
+    flex-basis: 100%;
+  }
+  .grid-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .grid-legend .tick {
+    font-style: normal;
+  }
+  /* Where the whole table fits, its head stays in view. A box that scrolls sideways would hold it back. */
+  @media (min-width: 1250px) {
+    .grid-scroll {
+      overflow: clip; /* still cuts off the rows while the filter closes the box */
+      mask-image: none;
+    }
+    .grid thead {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--color-surface);
+      transition: top var(--t-icon) var(--ease);
+    }
+    :global(.js:not([data-away])) .grid thead {
+      top: var(--nav);
+    }
+    .grid .watch {
+      scroll-margin-top: calc(var(--nav) + 100px); /* focus stays clear of both heads */
+    }
+  }
+  @media (max-width: 980px) {
+    .segments {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 520px) {
+    .segments {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (forced-colors: active) {
+    .grid td {
+      forced-color-adjust: none;
+      color: var(--color-text);
+    }
+    .grid td.t2 {
+      color: #0a0a0a;
+    }
+  }
+  @media print {
+    .grid {
+      zoom: 0.62; /* all columns then fit an A4 page */
+    }
+  }
+  @media (max-width: 720px) {
+    .grid-scroll {
+      scroll-padding-left: 160px;
+    }
+    .select {
+      height: 44px; /* a finger is wider than a mouse */
+    }
+    .overview {
+      padding: 20px 16px 24px;
+    }
+    .grid .pos {
+      width: 24px;
+    }
+    .grid .rest {
+      display: none;
+    }
+  }
+</style>

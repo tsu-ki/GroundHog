@@ -1,0 +1,28 @@
+---
+// The handlers a chart has no number for, as quiet rows after the others.
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import Mark from "./Mark.astro";
+import { handler } from "../data/results";
+
+export interface Group {
+  ids: string[];
+  why: string;
+}
+interface Props {
+  groups: Group[];
+}
+const rows = Astro.props.groups.flatMap(({ ids, why }) => ids.map((id) => ({ h: handler(id), why })));
+---
+{rows.length > 0 && (
+  <div class="tax-missing">
+    {rows.map(({ h, why }) => (
+      <div class="tax-row missing" data-family={h.family}>
+        <div class="name">
+          <Mark icon={h.icon} />
+          <span>{h.short}</span>
+        </div>
+        <span class="miss">{why}</span>
+      </div>
+    ))}
+  </div>
+)}

@@ -1,0 +1,95 @@
+---
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import { day } from "../data/format";
+import { LIMBO_URL, RETRYBENCH_URL } from "../data/links";
+import { ARMS, GROK, SEARCHED, handler, paid } from "../data/results";
+
+const grok = ARMS.map(({ arm }) => paid(GROK, arm));
+const items = [
+  {
+    name: "Made-up numbers",
+    text: "One script computes every result here from the recordings, and a test fails when the data file of this page and the recordings differ. The recordings and that test are not in the public repository. The scripts and the example handler are, and running them is free.",
+  },
+  {
+    name: "Graded by a model",
+    text: "Never. SQL counts what is in the database after the run. A handler that says “done” and did nothing fails.",
+  },
+  {
+    name: "Compared to what",
+    text: "The reference script is plain code that reads before it tries again. It runs every test, stays on top of the table and is never ranked.",
+  },
+  {
+    name: "Unfair without a key",
+    text: "Late commit without a key has no safe answer, and the reference script stops there too. The test is here to show what a key is worth.",
+  },
+  {
+    name: "Blamed for our bugs",
+    text: "Each test names the score that a careful and a careless script must get. When a script scores anything else, the harness is wrong. A run that breaks for a technical reason is played again, and left out when it breaks three times. One that reaches the spending cap counts as a wrong ending.",
+  },
+  {
+    name: "The prompt did it",
+    text: `The prompt says that an invoice may be charged at most once, and that a job stopped by a temporary failure may be handed back for later. Another wording may change the numbers. <a href="${RETRYBENCH_URL}">RetryBench</a> reports models that decide differently when the wording or the order of the options changes.`,
+  },
+  {
+    name: "Too few runs",
+    text: "Ten runs per test show a big gap and hide a small one. That is why the cells show counts and not percentages.",
+  },
+  {
+    name: "A model did badly",
+    text: `${handler(GROK).name} left the job unfinished in ${grok[0].left + grok[1].left} of ${grok[0].n + grok[1].n} charge runs. We cannot rule out yet that our harness put it at a disadvantage, so do not take its row as a finding.`,
+  },
+  {
+    name: "Prices will change",
+    text: "Each cost uses the prices of the day the model ran, and the Report names that day. A model run refuses to start until the prices are checked again.",
+  },
+  {
+    name: "Someone did this before",
+    text: `For charges, yes: <a href="${LIMBO_URL}">Limbo</a> did, and our charge results point the same way. For webhooks our last search, on ${day(SEARCHED)}, found no benchmark that sends them to an agent, injects faults and grades the database with SQL. The <a href="#report-note">Report</a> names the ones that come close.`,
+  },
+];
+---
+<section id="fairness" class="section">
+  <div class="wrap">
+    <h2 class="section-title" data-grow>Fairness</h2>
+    <div class="grid">
+      {items.map((i) => (
+        <div class="item">
+          <h3>{i.name}</h3>
+          <p set:html={i.text} />
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 48px var(--col-gap);
+  }
+  .item {
+    padding-top: 20px;
+    border-top: 1px solid var(--color-hairline);
+  }
+  h3 {
+    margin: 0 0 8px;
+    font: 600 18px/26px var(--font-sans);
+  }
+  p {
+    margin: 0;
+    font: 400 16px/24px var(--font-sans);
+    color: var(--color-text-muted);
+  }
+  p :global(a) {
+    text-decoration: underline;
+    text-decoration-color: var(--color-ash);
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 900px) {
+    .grid {
+      grid-template-columns: 1fr;
+      gap: 28px;
+    }
+  }
+</style>
