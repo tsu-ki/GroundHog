@@ -1,0 +1,76 @@
+---
+// A loop with an arrow, because the same event comes again. In its middle turns a globe. It stands
+// still under the mouse or a finger, and while the keyboard is on the logo.
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import { DOTS, sizes } from "../scripts/globe";
+
+const start = sizes(0);
+---
+<a href="./" class="logo" aria-label="RedeliverBench home" data-logo>
+  <svg viewBox="0 0 64 64" width="32" height="32" aria-hidden="true">
+    <path d="M59.02 24.07A28.75 28.75 0 1 1 39.44 6.13L40.10 1.40L49.68 16.22L35.99 17.89L37.50 13.37A21.25 21.25 0 1 0 51.97 26.63z" fill="var(--color-text)" />
+    <g transform="translate(32 33.9) scale(14)" fill="var(--color-ground)">
+      <circle r="1" fill="var(--color-signal)" />
+      {DOTS.map(({ x, y }, i) => <circle class="dot" cx={x.toFixed(1)} cy={y.toFixed(1)} r={start[i].toFixed(3)} />)}
+    </g>
+  </svg>
+  <span class="word">RedeliverBench</span>
+</a>
+
+<script>
+  import { sizes } from "../scripts/globe";
+  import { live } from "../scripts/motion";
+
+  const TURN = 0.0007; // radians per millisecond: once around in 9 s
+  // Radians between two pictures, so 20 a second: the browser goes over the whole page for each, and a dot changes by a tenth of a
+  // pixel at most.
+  const STEP = 0.03;
+  for (const logo of document.querySelectorAll<HTMLElement>("[data-logo]")) {
+    const dots = logo.querySelectorAll(".dot");
+    let turn = 0;
+    let drawn = 0;
+    live(logo, (dt) => {
+      turn += dt * TURN;
+      if (turn - drawn < STEP) return;
+      drawn = turn;
+      sizes(turn).forEach((r, i) => dots[i].setAttribute("r", r.toFixed(3)));
+    });
+  }
+</script>
+
+<style>
+  .logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  svg {
+    flex-shrink: 0;
+  }
+  .word {
+    font: 700 22px/28px var(--font-wordmark);
+    letter-spacing: -0.05em;
+  }
+  /* The header then keeps to one line down to 320 px, see ./Nav.astro. */
+  @media (max-width: 389px) {
+    .logo {
+      gap: 6px;
+    }
+    svg {
+      width: 28px;
+      height: 28px;
+    }
+    .word {
+      font-size: 18px;
+    }
+  }
+  @media (max-width: 343px) {
+    svg {
+      width: 24px;
+      height: 24px;
+    }
+    .word {
+      font-size: 16px;
+    }
+  }
+</style>

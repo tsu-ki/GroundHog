@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 62 62" width="62" height="62">
+  <style>.ink{fill:#0a0a0a}@media (prefers-color-scheme: dark){.ink{fill:#ececec}}</style>
+  <path class="ink" d="M59.02 24.07A28.75 28.75 0 1 1 39.44 6.13L40.10 1.40L49.68 16.22L35.99 17.89L37.50 13.37A21.25 21.25 0 1 0 51.97 26.63z"/>
+  <circle fill="#ff0d50" transform="translate(32 33.9) scale(14)" r="1"/>
+</svg>

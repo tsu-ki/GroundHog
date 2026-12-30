@@ -1,0 +1,198 @@
+---
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import { iconUrl, type Icon } from "../data/icons";
+import { DISTINCT, TESTS } from "../data/results";
+
+// Nine for the low ring and six for the high one. The last of each faces the reader when the page opens.
+const STICKERS: Icon[] = [
+  "card", "http", "late", "gemini", "twice", "key", "database", "claude", "receipt",
+  "refund", "check", "down", "events", "reply", "email",
+];
+---
+<section class="hero">
+  <canvas class="sphere" aria-hidden="true" data-sphere data-stickers={JSON.stringify(STICKERS.map(iconUrl))}></canvas>
+  <div class="wrap stack" data-stack>
+    <h1 class="title">{TESTS.length} payment tests for AI agents<span class="stop">.</span></h1>
+    <p class="sub enter" style="--d:180ms">{DISTINCT.length} models face repeated webhooks, lost replies and late charges. SQL counts every charge and shipment they make.</p>
+    <div class="ctas enter" style="--d:250ms">
+      <a class="pill" href="#results">See results</a>
+      <a class="more" href="#replay-run">Watch a run <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5" /></svg></a>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { mountOrb } from "../scripts/orb";
+
+  const canvas = document.querySelector<HTMLCanvasElement>("[data-sphere]")!;
+  const hero = canvas.parentElement!;
+  const stack = hero.querySelector<HTMLElement>("[data-stack]")!;
+  // The sphere waits until the title has started to rise.
+  setTimeout(() => {
+    mountOrb(canvas, hero, JSON.parse(canvas.dataset.stickers!), (width, height) => {
+      // 32 px under the text, and the outermost dots stand 4 px over the edge. The offsets leave out the way the lines travel
+      // as they enter.
+      const top = stack.offsetTop + stack.offsetHeight + 36;
+      // The fold of a common window then cuts the ball from corner to corner. In a tall window it grows down to the fold.
+      const radius = Math.max(width * 0.55, (height - top) / 2);
+      return { cx: width / 2, cy: top + radius, radius };
+    });
+  }, 260);
+</script>
+
+<style>
+  /* Load sequence, done by about 1 s: the title rises out of its own line, the sentence and the action follow
+     70 ms apart, the pink full stop lands last. The times are ADEMark's. */
+  .title {
+    animation: title-in 640ms var(--ease) 60ms backwards;
+  }
+  @keyframes title-in {
+    from {
+      clip-path: inset(100% -0.1em -0.25em -0.1em);
+      transform: translateY(0.18em);
+    }
+    to {
+      clip-path: inset(-0.2em -0.1em -0.25em -0.1em);
+      transform: none;
+    }
+  }
+  .stop {
+    display: inline-block;
+    animation: stop-in 360ms var(--ease) 560ms backwards;
+  }
+  @keyframes stop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-0.35em);
+    }
+  }
+  .enter {
+    animation: enter 560ms var(--ease) var(--d, 0ms) backwards;
+  }
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .title,
+    .stop,
+    .enter {
+      animation: fade 300ms ease backwards;
+    }
+    @keyframes fade {
+      from {
+        opacity: 0;
+      }
+    }
+  }
+
+  .hero {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    font-family: var(--font-sans);
+    /* Exactly one screen under the nav: the fold cuts the sphere. */
+    height: calc(100svh - var(--nav));
+    min-height: 640px;
+  }
+  .sphere {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+  }
+  .stack {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 48px;
+    text-align: center;
+  }
+
+  .title {
+    margin: 0;
+    font: 600 clamp(min(56px, 15vw), 8vw, 104px) / 1.02 var(--font-sans); /* three lines at 320 px */
+    letter-spacing: -0.016em;
+    text-wrap: balance;
+  }
+  .stop {
+    color: var(--color-signal);
+  }
+  .sub {
+    max-width: 44ch;
+    margin: 24px 0 0;
+    font: 500 clamp(19px, 1.9vw, 26px) / 1.3 var(--font-sans);
+    letter-spacing: -0.012em;
+    color: var(--color-text-muted);
+    text-wrap: balance;
+  }
+
+  .ctas {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    margin-top: 28px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    height: 44px;
+    padding: 0 20px;
+    border-radius: var(--radius-mark);
+    background: var(--color-text);
+    color: var(--color-ground);
+    font: 600 16px / 20px var(--font-sans);
+    transition: transform var(--t-quick) var(--ease), background-color var(--t-quick) ease;
+  }
+  .pill:active {
+    transform: scale(var(--press));
+  }
+  .more {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    font: 500 16px / 20px var(--font-sans);
+    letter-spacing: -0.01em;
+  }
+  .more svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    transition: translate var(--t-quick) var(--ease);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .pill:hover {
+      background: var(--color-primary-hover);
+    }
+    .more:hover svg {
+      translate: calc(2px * var(--travel));
+    }
+  }
+
+  /* A phone held sideways still shows the top of the sphere. */
+  @media (max-height: 480px) {
+    .stack {
+      padding-top: 24px;
+    }
+    .sub {
+      margin-top: 12px;
+    }
+    .ctas {
+      margin-top: 12px;
+    }
+  }
+  @media print {
+    .hero {
+      height: auto;
+      min-height: 0;
+    }
+    .sphere {
+      display: none;
+    }
+  }
+</style>
