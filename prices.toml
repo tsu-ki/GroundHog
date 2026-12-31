@@ -1,9 +1,12 @@
-checked = 2026-11-29
+checked = 2027-01-01
 sources = [
   "https://platform.claude.com/docs/en/about-claude/pricing",
   "https://developers.openai.com/api/docs/pricing",
   "https://ai.google.dev/gemini-api/docs/pricing",
   "https://docs.x.ai/developers/pricing",
+  "https://api.kilo.ai/api/gateway/models",
+  "https://docs.z.ai/guides/overview/pricing",
+  "https://openrouter.ai/api/v1/models",
 ]
 
 [models."claude-haiku-5-5"]
@@ -28,3 +31,137 @@ input_per_mtok = 1.25
 output_per_mtok = 2.50
 # Prompts of 200,000 tokens or more are billed at double; this is the highest prompt size the rates above cover.
 max_input_tokens = 199999
+
+# Gemma 4 is served on the Gemini API's free tier only.
+[models."gemma-4-31b-it"]
+vendor = "google"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."gemma-4-26b-a4b-it"]
+vendor = "google"
+input_per_mtok = 0
+output_per_mtok = 0
+
+# Kilo's gateway serves these with or without a key.
+[models."particle-ai/particle-1:free"]
+vendor = "kilo"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."prime-intellect/intellect-4:free"]
+vendor = "kilo"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."recursive/flint-v1.1:free"]
+vendor = "kilo"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."reflection/beam-contributor"]
+vendor = "kilo"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."upstage/solar-mini-4-5-free"]
+vendor = "kilo"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."liquid/lfm-3-1.7b:free"]
+vendor = "kilo"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."glm-4.7-flash"]
+vendor = "zai"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."glm-4.5-flash"]
+vendor = "zai"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."z-ai/glm-5.3:free"]
+vendor = "openrouter"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."google/gemini-3.5-flash-lite"]
+vendor = "openrouter"
+input_per_mtok = 0.30
+output_per_mtok = 2.50
+
+# The weekday peak price, 01:00 to 04:00 and 06:00 to 10:00 UTC. It is half of this at other times.
+[models."deepseek/deepseek-v4.1-flash-1214"]
+vendor = "openrouter"
+input_per_mtok = 0.30
+output_per_mtok = 1.20
+
+# These run through the vendor's command-line program on a subscription, which has usage limits and no price per call.
+[models."claude-code/claude-haiku-5-5"]
+vendor = "claude-code"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."claude-code/claude-sonnet-5-6"]
+vendor = "claude-code"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."claude-code/claude-opus-5-6"]
+vendor = "claude-code"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."claude-code/claude-opus-4-8"]
+vendor = "claude-code"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."claude-code/claude-fable-5-2"]
+vendor = "claude-code"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."codex/gpt-5.6-luna"]
+vendor = "codex"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."codex/gpt-6-luna"]
+vendor = "codex"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."codex/gpt-6.1-terra"]
+vendor = "codex"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."codex/gpt-6.2-sol"]
+vendor = "codex"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."codex/gpt-6.3-astra"]
+vendor = "codex"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."grok-build/grok-4.6"]
+vendor = "grok-build"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."grok-build/composer-2.5"]
+vendor = "grok-build"
+input_per_mtok = 0
+output_per_mtok = 0
+
+[models."grok-build/grok-4.7"]
+vendor = "grok-build"
+input_per_mtok = 0
+output_per_mtok = 0

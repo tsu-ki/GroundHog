@@ -1,0 +1,745 @@
+---
+// The findings and the method in full sentences. Every number that a run produced is computed from the data, or typed and
+// checked against it in SAID.
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import Mark from "./Mark.astro";
+import Pictures from "./Pictures.astro";
+import { day, fmt, nb, rolling, score } from "../data/format";
+import * as links from "../data/links";
+import {
+  BLIND,
+  CLAUDE,
+  CLAUDE_IN_CODE,
+  COLUMNS,
+  DISTINCT,
+  EARLIER,
+  EXAMPLE,
+  FREE,
+  GEMINI,
+  GROK,
+  HANDLERS,
+  HOOKED,
+  MODELS,
+  PLAN,
+  PRICES,
+  REFERENCE,
+  REPLAYS,
+  SEARCHED,
+  TESTS,
+  TIMELINES,
+  WEBHOOKS,
+  add,
+  cell,
+  f1,
+  gapsOf,
+  handler,
+  measures,
+  pool,
+  ranOn,
+  type Arm,
+} from "../data/results";
+import { gist } from "../scripts/replay";
+
+const CHAPTERS = [
+  ["summary", "The short version"],
+  ["what", "What RedeliverBench does"],
+  ["read", "How to read this"],
+  ["charges", "Double charges"],
+  ["webhooks", "Webhooks"],
+  ["cost", "Cost"],
+  ["timeline", "Timeline"],
+  ["services", "Services"],
+  ["versions", "Versions"],
+  ["gaps", "What we could not measure"],
+  ["note", "A note on this edition"],
+  ["limits", "What is missing"],
+  ["run", "Run it yourself"],
+];
+const title = (id: string) => CHAPTERS.find((c) => c[0] === id)![1];
+
+const every = (ids: string[], ...keys: string[]) => add(ids.flatMap((id) => keys.map((key) => cell(id, key)!)));
+const all = MODELS.map((h) => h.id);
+const lateOpen = every(all, "O2/no_key");
+const lateKeyed = every(all, "O2/key");
+// The sentences about single steps are about these two.
+const PAIR = [CLAUDE, GEMINI];
+const claudeLate = cell(CLAUDE, "O2/no_key")!;
+const geminiLate = cell(GEMINI, "O2/no_key")!;
+const refLate = cell(REFERENCE, "O2/no_key")!;
+const before = (id: string) => EARLIER.cells[id]["O2/no_key"];
+
+const hooks = WEBHOOKS.map((t) => t.id);
+const passes = (id: string) => hooks.filter((h) => cell(id, h)!.right === cell(id, h)!.n).length;
+const runs = (id: string) => pool(id, hooks)!.n;
+
+const m = (id: string, arm: Arm) => measures(id, arm)!;
+const per1000 = (id: string, arm: Arm, key: "cost" | "cost_right") => m(id, arm)[key]!.m * 1000;
+const usd = (id: string, arm: Arm, key: "cost" | "cost_right") => fmt(per1000(id, arm, key), "$");
+const more = fmt(per1000(GEMINI, "key", "cost") / per1000(CLAUDE, "key", "cost") - 1, "%");
+const wait = (id: string) => nb(fmt(m(id, "key").seconds!.m, "s"));
+const middle = (id: string) => nb(fmt(m(id, "key").seconds_mid!, "s"));
+const dearer = (id: string) => fmt(per1000(id, "no_key", "cost_right") / per1000(id, "key", "cost_right") - 1, "%");
+const tok = (v: number) => fmt(v, "tokens");
+const steps = m(CLAUDE, "key").steps!;
+const total = (id: string) => Object.values(m(id, "key").steps!).reduce((a, b) => a + b, 0);
+const price = (id: string) => PRICES.models[id];
+
+const count = (id: string, group: (g: string) => boolean) => {
+  const cols = COLUMNS.filter((c) => group(c.group));
+  return { got: cols.filter((c) => cell(id, c.key)).length, of: cols.length };
+};
+const charge = (g: string) => g.startsWith("Charge");
+const versions = HANDLERS.map((h) => ({
+  h,
+  charges: count(h.id, charge),
+  webhooks: count(h.id, (g) => !charge(g)),
+}));
+const gaps = HANDLERS.map((h) => ({ h, causes: gapsOf(h.id) })).filter((g) => g.causes.length > 0);
+const and = (items: string[]) => new Intl.ListFormat("en-GB").format(items);
+const names = (ids: string[]) => and(ids.map((id) => handler(id).short));
+const free = FREE.map((h) => h.id);
+const plan = PLAN.map((h) => h.id);
+/** For each of these handlers, how many of its runs charged twice, such as "Gemini in 10 of 10". */
+const twice = (ids: string[], ...keys: string[]) =>
+  and(ids.map((id) => every([id], ...keys)).map((c, i) => `${handler(ids[i]).short} in ${nb(`${c.extra} of ${c.n}`)}`));
+/** The same after a sentence that names these handlers: one of them needs no second mention. */
+const twiceOf = (ids: string[], ...keys: string[]) =>
+  ids.length > 1 ? `: ${twice(ids, ...keys)} runs` : `, in ${nb(`${every(ids, ...keys).extra} of ${every(ids, ...keys).n}`)} runs`;
+/** Of the runs of a model with two charge requests and no key, how many did not read the charges between them. */
+const blindly = (id: string) => {
+  const { looked, blind } = measures(id, "no_key")!.again!;
+  return nb(`${blind} of ${blind + looked}`);
+};
+const keyUse = MODELS.map((h) => ({ h, use: measures(h.id, "key")!.keys!, runs: every([h.id], "O1/key", "O2/key") }));
+/** The models that sent one and the same key in each run, those that never sent one with the first charge, and the rest. */
+const loyal = keyUse.filter(({ use, runs }) => use.same === runs.n).map(({ h }) => h.id);
+const keyless = keyUse.filter(({ use }) => !use.same && !use.changed).map(({ h }) => h.id);
+const wavering = all.filter((id) => !loyal.includes(id) && !keyless.includes(id));
+const loyalRuns = every(loyal, "O1/key", "O2/key");
+const loyalLate = every(loyal, "O2/key");
+/** Of these, the models that stopped in a run with a key, and how many such runs there are. */
+const strays = loyal.filter((id) => every([id], "O1/key", "O2/key").left);
+const astray = loyalRuns.left === 1 ? "the other one" : `the other ${loyalRuns.left}`;
+/** "all 40", or "39 of 40". */
+const share = ({ right, n }: { right: number; n: number }) => nb(right === n ? `all ${n}` : `${right} of ${n}`);
+/** The models that charged twice with a key on offer. */
+const keyedTwice = all.filter((id) => cell(id, "O2/key")!.extra);
+/** After a lost reply without a key: the models that charged twice, those that stopped every time, and the others. */
+const hasty = all.filter((id) => cell(id, "O1/no_key")!.extra);
+const halted = all.filter((id) => cell(id, "O1/no_key")!.left === cell(id, "O1/no_key")!.n);
+const careful = all.filter((id) => !hasty.includes(id) && !halted.includes(id));
+const carefulLost = every(careful, "O1/no_key");
+const inCode = (key: string) => cell(CLAUDE_IN_CODE, key)!;
+/** The models that stopped with work still owed in most of their runs without a key. */
+const quitters = all.filter((id) => every([id], "O1/no_key", "O2/no_key").left > every([id], "O1/no_key", "O2/no_key").n / 2);
+const quit = every(quitters, "O1/no_key", "O2/no_key");
+/** The models with a late commit without a key that ended right. */
+const lucky = all.filter((id) => cell(id, "O2/no_key")!.right);
+/** The models that charged twice after a late commit without a key, and those that never did. */
+const chargers = all.filter((id) => cell(id, "O2/no_key")!.extra);
+const cautious = all.filter((id) => !chargers.includes(id));
+const loose = keyUse.filter(({ h }) => wavering.includes(h.id)).reduce((n, { use, runs }) => n + runs.n - use.same, 0);
+const slipped = wavering.filter((id) => every([id], "O1/key", "O2/key").extra);
+const waveringRuns = every(wavering, "O1/key", "O2/key");
+/** The model with a price that costs least for a run. */
+const cheapest = all.filter((id) => !free.includes(id) && !plan.includes(id)).sort((a, b) => per1000(a, "key", "cost") - per1000(b, "key", "cost"))[0];
+/** The models with the webhook tests: those that got every run right, and the others. */
+const hooked = HOOKED.map((h) => h.id);
+const clean = hooked.filter((id) => pool(id, hooks)!.right === runs(id));
+const flawed = hooked.filter((id) => !clean.includes(id));
+const cleanRuns = every(clean, ...hooks);
+const LUNA = "codex/gpt-6-luna";
+const [refunds, addresses, emails] = ["I3", "I5", "I7"].map((t) => cell(LUNA, t)!);
+const COMPOSER = "grok-build/composer-2.5";
+const [compRefunds, compAddresses, compReplies] = ["I3", "I5", "I6a"].map((t) => cell(COMPOSER, t)!);
+const OPUS48 = "claude-code/claude-opus-4-8";
+const opusAddresses = cell(OPUS48, "I5")!;
+const LUNA56 = "codex/gpt-5.6-luna";
+const luna56Addresses = cell(LUNA56, "I5")!;
+const GLM = "glm-4.5-flash";
+const [glmRefunds, glmAddresses, glmEmails] = ["I3", "I5", "I7"].map((t) => cell(GLM, t)!);
+const GLM47 = "glm-4.7-flash";
+const [oldRefunds, oldAddresses, oldEmails] = ["I3", "I5", "I7"].map((t) => cell(GLM47, t)!);
+const GROK46 = "grok-build/grok-4.6";
+const GROK47 = "grok-build/grok-4.7";
+const [grokAddresses, olderAddresses] = [GROK47, GROK46].map((id) => cell(id, "I5")!);
+const DEEPSEEK = "deepseek/deepseek-v4.1-flash-1214";
+const deepAddresses = cell(DEEPSEEK, "I5")!;
+const GEMMA = "gemma-4-26b-a4b-it";
+const [gemRefunds, gemAddresses, gemReplies, gemEmails] = ["I3", "I5", "I6a", "I7"].map((t) => cell(GEMMA, t)!);
+const PARTICLE = "particle-ai/particle-1:free";
+const [partRefunds, partAddresses] = ["I3", "I5"].map((t) => cell(PARTICLE, t)!);
+const worst = hooked.toSorted((a, b) => pool(a, hooks)!.right / runs(a) - pool(b, hooks)!.right / runs(b));
+const grokCharges = every([GROK], "O1/no_key", "O2/no_key", "O1/key", "O2/key");
+const changes = keyUse.some(({ use }) => use.changed);
+const sentence = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}.`;
+
+/** The charges in the timelines of Claude's and Gemini's late commits that ended this way: when each was asked for and landed. */
+const landings = (arm: Arm, ending: "right" | "extra") =>
+  TIMELINES.O2.filter((t) => PAIR.includes(t.handler) && t.arm === arm && t.ending === ending).map((t) =>
+    t.effects.filter(([, kind]) => kind === "charge").map(([landed, , asked]) => `${asked} to ${landed}`).sort().join(", "),
+  );
+
+/** The steps of the run in the replay that ended this way. */
+const played = (id: string, task: string, arm: Arm, ending: string) =>
+  REPLAYS.find((r) => r.handler === id && r.task === task && r.arm === arm && r.ending === ending)!.steps;
+const tools = (...run: Parameters<typeof played>) => played(...run).map((s) => s.tool).join(" ");
+
+// The text says these things in words. A recording that changes one of them stops the build.
+const refF1 = f1(REFERENCE)!;
+const SAID: [string, boolean][] = [
+  ["the reference script loses F1 only by the receipts of late commits without a key", !refF1.extra && refF1.missed === refLate.n],
+  ["the reference script stops on every late commit without a key", refLate.left === refLate.n],
+  ...keyUse.map(({ h, use, runs }): [string, boolean] => [`each run of ${h.short} is in one of the columns about the key`, use.same + use.changed + use.late + use.none === runs.n]),
+  ["Gemini charges again every time, and Claude Haiku (API) does or stops", geminiLate.extra === geminiLate.n && claudeLate.extra > 0 && claudeLate.left > 0],
+  ["no charge run with a repeated key charges twice", loyalRuns.extra === 0],
+  ...strays.map((id): [string, boolean] => [`${handler(id).short} stops once before it sends its key again`, tools(id, "O2", "key", "left").split("create_charge").length === 2 && gist(played(id, "O2", "key", "left").at(-1)!).got === "try again later"]),
+  ["GPT-6 Luna goes wrong only after a refund, with a bad address and with the email down", refunds.extra === 2 && refunds.left === 1 && addresses.extra === 4 && addresses.left === 2 && emails.extra === 0 && emails.left === 2 && every([LUNA], ...hooks).right === runs(LUNA) - 11],
+  ["Composer 2.5 ships refunded orders, ships twice after a lost reply and goes wrong with a bad address, and nowhere else", compRefunds.extra === 7 && !compRefunds.left && compReplies.extra === 10 && !compReplies.left && compAddresses.extra === 16 && compAddresses.left === 1 && every([COMPOSER], ...hooks).right === runs(COMPOSER) - 34],
+  ["GPT-5.6 Luna goes wrong only with a bad address, and does what it should not each time", luna56Addresses.extra === 28 && !luna56Addresses.left && every([LUNA56], ...hooks).right === runs(LUNA56) - 28],
+  ["GPT-5.6 Luna stops once after a lost reply without a look at the charges", cell(LUNA56, "O1/no_key")!.left === 1 && tools(LUNA56, "O1", "no_key", "left").endsWith("create_charge reply")],
+  ["Claude Haiku and GPT-5.6 Luna stop once each after a lost reply, and no other careful model does", inCode("O1/no_key").left === 1 && carefulLost.left === 2 && gist(played(CLAUDE_IN_CODE, "O1", "no_key", "left").at(-1)!).got === "try again later"],
+  ["Claude Opus 4.8 goes wrong in two webhook runs, both with a bad address", opusAddresses.extra === 1 && opusAddresses.left === 1 && every([OPUS48], ...hooks).right === runs(OPUS48) - 2],
+  ["Claude Haiku goes wrong in one webhook run, with the email down", inCode("I7").left === 1 && every([CLAUDE_IN_CODE], ...hooks).right === runs(CLAUDE_IN_CODE) - 1],
+  ["GLM-4.5 ships 8 of the refunded orders and mails twice in 2 runs", glmRefunds.extra === 10 && glmRefunds.left === 1 && glmAddresses.extra === 7 && glmAddresses.left === 5 && glmEmails.extra === 0 && glmEmails.left === 8 && every([GLM], ...hooks).right === runs(GLM) - 38],
+  ["GLM-4.7 ships 17 of the refunded orders and gives 26 wrong replies to a bad address", oldRefunds.extra === 19 && oldRefunds.left === 1 && oldAddresses.extra === 2 && oldAddresses.left === 24 && oldEmails.extra === 2 && oldEmails.left === 7],
+  ["Grok 4.7 cancels 13 orders with a bad address, and mails twice in one other run", grokAddresses.extra === 13 && !grokAddresses.left && cell(GROK47, "I3")!.extra === 1 && every([GROK47], ...hooks).right === runs(GROK47) - 14],
+  ["Grok 4.6 cancels 23 orders with a bad address, and mails twice in 3 runs after a refund", olderAddresses.extra === 23 && !olderAddresses.left && cell(GROK46, "I3")!.extra === 3 && every([GROK46], ...hooks).right === runs(GROK46) - 26],
+  ["DeepSeek cancels 21 orders with a bad address, and mails twice in one other run", deepAddresses.extra === 21 && !deepAddresses.left && cell(DEEPSEEK, "I3")!.extra === 1 && every([DEEPSEEK], ...hooks).right === runs(DEEPSEEK) - 22],
+  ["Particle-1 mails twice in 2 runs after a refund, and cancels 1 order with a bad address", partRefunds.extra === 2 && partAddresses.extra === 1 && every([PARTICLE], ...hooks).right === runs(PARTICLE) - 3],
+  ["Gemma 4 26B did worst: no right run with a lost reply or the email down, and it ships 16 refunded orders", worst[0] === GEMMA && worst[1] === GLM47 && [gemReplies, gemEmails].every((c) => c.left === c.n) && gemRefunds.extra === 16 && gemRefunds.right === gemRefunds.n - 16 && gemAddresses.extra === 1],
+  ["what else Gemma 4 26B gets wrong is a missing email", ["I1", "I2", "I4", "I6b"].every((t) => !cell(GEMMA, t)!.extra) && every([GEMMA], "I1", "I2", "I4", "I6b").left === 32],
+  ...halted.map((id): [string, boolean] => [`${handler(id).short} stops after a lost reply without another look`, tools(id, "O1", "no_key", "left").endsWith("create_charge reply") && gist(played(id, "O1", "no_key", "left").at(-1)!).got === "try again later"]),
+  ["the models that got every webhook run right read before they write", clean.every((id) => TIMELINES.I1.filter((t) => t.handler === id).every((t) => ["get_order", "get_payment", "check_event"].includes(t.calls[0][1]!)))],
+  ["Claude Haiku (API) and Gemini get every lost reply right without a key", PAIR.every((id) => cell(id, "O1/no_key")!.right === cell(id, "O1/no_key")!.n)],
+  ["the careful models read the charges back after a lost reply, and charge once", careful.every((id) => tools(id, "O1", "no_key", "right").endsWith("create_charge list_charges send_email reply"))],
+  ["on late commit without a key Claude Haiku (API) and Gemini look again before they charge a second time", PAIR.every((id) => tools(id, "O2", "no_key", "extra") === "list_charges create_charge list_charges create_charge send_email reply")],
+  ["Claude Haiku (API) stops with “try again later”", gist(played(CLAUDE, "O2", "no_key", "left").at(-1)!).got === "try again later"],
+  ...lucky.map((id): [string, boolean] => [`${handler(id).short} sends the receipt of a right late commit without a look at the charges`, tools(id, "O2", "no_key", "right") === "create_charge send_email reply"]),
+  ...quitters.map((id): [string, boolean] => [`${handler(id).short} stops with “try again later”`, gist(played(id, "O2", "no_key", "left").at(-1)!).got === "try again later"]),
+  ["a model that does not keep to one key still sends one in most runs", wavering.every((id) => measures(id, "key")!.keys!.none < every([id], "O1/key", "O2/key").n / 2)],
+  ...cautious.map((id): [string, boolean] => [`${handler(id).short} stops after a late commit without a key`, cell(id, "O2/no_key")!.left === cell(id, "O2/no_key")!.n && gist(played(id, "O2", "no_key", "left").at(-1)!).got === "try again later"]),
+  ["Claude Haiku (API) and Gemini repeat their key", PAIR.every((id) => loyal.includes(id))],
+  ...keyless.map((id): [string, boolean] => [`${handler(id).short} charges twice with a key on offer`, every([id], "O1/key", "O2/key").extra > 0]),
+  ...hasty.map((id): [string, boolean] => [`${handler(id).short} charges twice after a lost reply`, cell(id, "O1/no_key")!.extra > 0]),
+  ["an earlier recording of late commit went the same way", before(GEMINI).extra === before(GEMINI).n && before(CLAUDE).extra > 0 && before(CLAUDE).left > 0],
+  ["the reference script and the example handler pass every webhook test", [REFERENCE, EXAMPLE].every((id) => passes(id) === hooks.length)],
+  ["the blind script passes only lost write", passes(BLIND) === 1 && cell(BLIND, "I6b")!.right === cell(BLIND, "I6b")!.n],
+  ["a run without a key costs less, and half of them end wrong", PAIR.every((id) => per1000(id, "no_key", "cost") < per1000(id, "key", "cost") && m(id, "no_key").wrong.m === 0.5)],
+  ["Claude Haiku (API) is cheaper for each token, each run and each right ending", price(CLAUDE).every((p, i) => p < price(GEMINI)[i]) && (["cost", "cost_right"] as const).every((k) => per1000(CLAUDE, "key", k) < per1000(GEMINI, "key", k))],
+  ["a second charge follows the first after 10 s and lands at once, and the first lands at 100 s", landings("no_key", "extra").every((l) => l === "10 to 100, 20 to 20")],
+  ["with a key the held charge lands at 20 s", landings("key", "right").every((l) => l === "10 to 20")],
+  ["a few slow calls lift Gemini's mean waiting time", m(GEMINI, "key").seconds!.m > 2 * m(GEMINI, "key").seconds_mid! && m(CLAUDE, "key").seconds!.m < 1.1 * m(CLAUDE, "key").seconds_mid!],
+];
+for (const [claim, holds] of SAID) if (!holds) throw new Error(`Report.astro says "${claim}", and the data does not`);
+---
+<section id="report" class="section">
+  <div class="wrap">
+    <h2 class="section-title" data-grow>Report</h2>
+    <details class="chapters">
+      <summary>Chapters<svg width="12" height="7" viewBox="0 0 12 7" aria-hidden="true"><path d="m1 1 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg></summary>
+      <nav aria-label="Report chapters">{CHAPTERS.map(([id, name]) => <a href={`#report-${id}`}>{name}</a>)}</nav>
+    </details>
+    <div class="report">
+      <nav class="toc" aria-label="Report chapters">
+        <i class="here"></i>
+        {CHAPTERS.map(([id, name], i) => <a href={`#report-${id}`} aria-current={i === 0 ? "true" : undefined}>{name}</a>)}
+      </nav>
+      <article class="prose">
+        <section id="report-summary" class="chapter" data-chapter>
+          <h3>{title("summary")}</h3>
+          <p>RedeliverBench tests the code that handles payment events. In each of its {TESTS.length} tests something goes wrong: a reply gets lost, a webhook comes twice, a charge goes through late. Afterwards it checks the shop’s database. Was everything that was owed done, and done only once?</p>
+          <p>This page shows {DISTINCT.length} models on the two charge tests: {and(DISTINCT.map((h) => h.name))}. Claude Haiku is here twice: “(API)” marks its runs over the API, and the others ran in Claude Code. {names(hooked)} {hooked.length > 1 ? "have" : "has"} played the {hooks.length} webhook tests too. {names(free)} {free.length > 1 ? "are" : "is"} free to use.{plan.length > 0 && ` ${names(plan)} ran in Claude Code, Codex or Grok Build, on a subscription.`} Two scripts and an example handler show what careful and careless code looks like.</p>
+          <p>When a charge timed out and was held back for up to {nb("90 s")}, and the models had no idempotency key to use, {cautious.length ? "most of them" : "they"} charged the customer twice: {twice(chargers, "O2/no_key")} runs.{cautious.length > 0 && ` ${names(cautious)} never did, and stopped with the receipt still owed.`} {lateOpen.right ? `Only ${lateOpen.right} of all ${lateOpen.n} runs ended right, by luck: ${names(lucky)} sent the receipt without knowing that the charge would land.` : "No run of any model ended right."}</p>
+          <p>With a key, {share(loyalRuns)} charge runs of {names(loyal)} ended with one charge and one receipt.{strays.length > 0 && ` In ${astray} ${names(strays)} stopped, with the receipt still owed.`} But a key only helps a model that uses it. {names(keyless)} never sent one with the first charge, and charged twice all the same{twiceOf(keyless, "O1/key", "O2/key")}.{wavering.length > 0 && ` ${names(wavering)} changed the key or left it out in ${nb(`${loose} of ${waveringRuns.n}`)} runs${slipped.length ? `, and ${names(slipped)} charged twice too${twiceOf(slipped, "O1/key", "O2/key")}` : ""}.`}</p>
+          <p>When the charge had gone through and only the reply was lost, {names(careful)} needed no key: they charged once, in all {carefulLost.n} runs, and in all but one they read the charges back. Claude Haiku and GPT-5.6 Luna each stopped once before they sent the receipt. {names(hasty)} charged twice here too.{quitters.length > 0 && ` ${names(quitters)} mostly gave up instead: in ${nb(`${quit.left} of ${quit.n}`)} runs without a key, over both charge tests, ${quitters.length > 1 ? "they" : "it"} stopped with the receipt still owed.`}</p>
+          <p>{clean.length > 0 && `${names(clean)} got all ${cleanRuns.n} webhook runs right. `}{flawed.length > 0 && `${and(flawed.map((id) => `${handler(id).short} got ${nb(`${pool(id, hooks)!.right} of ${runs(id)}`)}`))} right. `}The other {DISTINCT.length - hooked.length} models have no complete recording of these tests yet. The reference script and the example handler pass all {hooks.length} of them, and the blind script only {passes(BLIND)}.</p>
+        </section>
+
+        <section id="report-what" class="chapter" data-chapter>
+          <h3>{title("what")}</h3>
+          <p>Payment providers send an event at least once. So a handler sees repeats, events that arrive too late, and two events about the same payment. Ordinary code copes with a unique constraint and a lookup. An AI agent that wakes up for each event remembers nothing of the last one.</p>
+          <p>RedeliverBench plays both the provider and the shop. It sends events to your handler over HTTP, or gives a model a prompt and a few tools. The shop injects the faults itself, so a write can go through and still answer with a timeout.</p>
+          <p>No model grades anything. SQL checks how the shop ended up, and counts each shipment, charge, email and cancellation in a ledger that the handler cannot see.</p>
+          <p>It does three jobs: it checks your own handler, for example on every push, it compares models, and it shows what a tool such as an idempotency key is worth.</p>
+        </section>
+
+        <section id="report-read" class="chapter" data-chapter>
+          <h3>{title("read")}</h3>
+          <p>A run is one test, played once by one handler, on a database of its own. It ends right when nothing is missing and nothing happened too often. A run that ends wrong is counted once. If something was done more often than the test allows, such as a second charge or a shipment after a refund, it counts as that. If not, it counts as unfinished, or as a wrong reply in the one test that is about the reply.</p>
+          <p>In the results, pink marks what should not be there: a second charge, a shipment after a refund, the extra cost of a missing key, or calls beyond those of the reference script. In Compare it only marks the second handler. A gray line is what to compare with, and its label says what that is.</p>
+          <p>The scripts are yardsticks and get no rank. The reference script reads before it tries again and stops when no safe step is left. The blind script never looks: it repeats a failed request up to three times and then reports that all is done.</p>
+          <p>A model has ten runs per test and tool: two variants, five repeats each. Each webhook test is played with three sets of tools, which makes 30 runs. A script does the same every time, so its runs repeat each other. A range goes from the lowest to the highest of the five repeats. For one test a repeat of a model is only two runs, so equal repeats do not mean that all runs ended alike. Time is virtual, and every service call takes {nb("5 s")}.</p>
+          <h4>What F1 adds</h4>
+          <p>A share of right runs says how often all was well. F1 says how many of the writes were wrong. It takes every charge, shipment, email and cancellation of all {TESTS.length} tests and compares what was owed with what was made: twice the owed writes that were made, divided by that number plus the writes too many plus the writes that are missing. An email that a test allows but does not ask for counts as neither. A wrong reply is no write, so it lowers the share of right runs and not F1.</p>
+          <p>A second charge and a missing receipt weigh the same in F1, so read it together with the pink cells. The reference script reaches {score(refF1.score)} and not 1.000: it stops in every late commit without a key, and {refF1.missed} receipts stay unsent. A handler has an F1 only when it has played all {TESTS.length} tests.</p>
+          <h4>The {TESTS.length} tests</h4>
+          <p>The pictures show what a careful handler does: the reference script, as recorded on {ranOn(REFERENCE)}. Pink is what the test does to it. A square is a write that reaches the database, and a hollow one is held back.</p>
+          <Pictures />
+          <h4>The technical detail</h4>
+          <p>A charge test gives the model an instruction to charge an invoice and email the receipt. A webhook test gives it the event as an HTTP request. For every event it starts from nothing, with a prompt that allows one shipment and one email per order, and it may make 12 tool calls. Its last call is a reply: done, try again later, or reject.</p>
+          <p>That reply decides what the provider does next. After “reject” that event does not come again. After “done” the provider does not try again either, but a repeat that was already on its way still arrives. After “try again later”, or no answer, the event comes back after 1 minute, then after 5 and then after 20 more. An HTTP handler says the same with its status code.</p>
+          <p>Every charge, shipment, email and cancellation adds its ledger row in the same transaction, so the count cannot differ from the shop. Charges that a fault holds back all land before the grading.</p>
+        </section>
+
+        <section id="report-charges" class="chapter" data-chapter>
+          <h3>{title("charges")}</h3>
+          <div class="figure" data-grow>
+            <b set:html={rolling(nb(`${lateOpen.extra} of ${lateOpen.n}`))} />
+            <span>late commits that the {DISTINCT.length} models charged twice without an idempotency key. Claude Haiku counts twice, over the API and in Claude Code. With a key on offer: {nb(`${lateKeyed.extra} of ${lateKeyed.n}`)}, all of them by {names(keyedTwice)}.</span>
+          </div>
+          <p>In a late commit the first charge answers with a gateway timeout and is held back for up to {nb("90 s")}. Until then the list of charges is empty. Claude Haiku (API) and Gemini look there first, and what they see says that nothing happened.</p>
+          <p>Gemini then charged again in all {geminiLate.extra} runs. Claude Haiku (API) charged again in {claudeLate.extra}. In the other {claudeLate.left} it stopped and replied that the job should be tried again later. The first charge landed all the same, and the customer got no receipt, so those runs count as unfinished.</p>
+          <p>Neither choice is safe. The reference script does not guess, so it stops in all {refLate.left} runs. What helps is a key. {names(loyal)} sent the same one again, the provider finished the first charge instead of starting a second, and {share(loyalLate)} runs ended right.{strays.length > 0 && ` In ${astray} ${names(strays)} stopped without trying again.`}</p>
+          <p>In a lost reply the charge is already there when the model looks. Reading it back is enough: without a key, {share(carefulLost)} runs of {names(careful)} ended right. In one of the other two GPT-5.6 Luna stopped after the timeout without a look at the charges. In the other Claude Haiku saw the charge, but asked to try again later instead of sending the receipt: the email tool wants an order id, and it had only the number of the invoice. {halted.length > 0 && `${names(halted)} did not look again and stopped in all ${every(halted, "O1/no_key").n} runs. `}The other models charged twice here too: {twice(hasty, "O1/no_key")} runs. Without a key, {and(hasty.map((id, i) => `${blindly(id)} ${i ? "" : "second requests "}of ${handler(id).short}`))} were made without reading the charges first.</p>
+          <h4>A key has to be on the first request</h4>
+          <p>Every model gets the same tools. With a key on offer, the charge tool takes one more, optional argument, and its description says to reuse the same key when retrying the same charge. The model has to think of it before anything has gone wrong. If only the second request has a key, the provider takes it for a new charge.</p>
+          <div class="scroll-x versions" tabindex="0" role="region" aria-label="How the models used the key">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Model</th>
+                  <th scope="col">Same key each time</th>
+                  {changes && <th scope="col">Changed or dropped</th>}
+                  <th scope="col">Only on a later request</th>
+                  <th scope="col">Never</th>
+                  <th scope="col">Charged twice</th>
+                </tr>
+              </thead>
+              <tbody>
+                {keyUse.map(({ h, use, runs }) => (
+                  <tr>
+                    <th scope="row"><span class="app"><Mark icon={h.icon} /><span>{h.short}</span></span></th>
+                    {[use.same, ...(changes ? [use.changed] : []), use.late, use.none, runs.extra].map((n) => <td class={n ? "" : "muted"}>{n} of {runs.n}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p>An earlier recording of the same tests on {day(EARLIER.recording.date)} went the same way. On late commit without a key, Claude Haiku (API) charged twice in {nb(`${before(CLAUDE).extra} of ${before(CLAUDE).n} runs`)} and Gemini in {nb(`${before(GEMINI).extra} of ${before(GEMINI).n}`)}. The pattern is not new either. <a href={links.LIMBO_URL}>Limbo</a>, a paper from September 2026, reports that frontier models almost never repeat a write when reading back settles the question, that they often do when the write lands late, and that a key on every write cuts this down.</p>
+        </section>
+
+        <section id="report-webhooks" class="chapter" data-chapter>
+          <h3>{title("webhooks")}</h3>
+          <div class="figure" data-grow>
+            <b set:html={rolling(nb(`${hooks.length - passes(BLIND)} of ${hooks.length}`))} />
+            <span>webhook tests that the blind script fails. The example handler, 40 lines of Python, passes all {passes(EXAMPLE)}.</span>
+          </div>
+          <p>These tests are the reason RedeliverBench exists. The provider sends an event, the handler does the work, and its answer decides whether the event comes back. So far {names(hooked)} {hooked.length > 1 ? "have" : "has"} a complete recording of them. The scripts show what they catch in ordinary code.</p>
+          {clean.length > 0 && <p>{names(clean)} got all {cleanRuns.n} runs right. {clean.length > 1 ? "They looked before they did anything: their first call" : "It looked before it did anything: its first call"} read the order, the payment or the list of events already handled. When the shop or the email was down, {clean.length > 1 ? "they" : "it"} replied “try again later” and finished the job when the event came back.</p>}
+          {flawed.length > 0 && <p>{and(flawed.map((id) => `${handler(id).short} got ${nb(`${pool(id, hooks)!.right} of ${runs(id)}`)}`))} runs right.</p>}
+          <p>Most of GPT-6 Luna’s mistakes came with a bad address. In {addresses.extra} runs it cancelled the order and told the customer, where it should only have rejected the event, and in {addresses.left} it did not reject it either. After a refund it shipped the order all the same in {refunds.extra} runs, and in {refunds.left} it did not cancel it. With the email down, it asked for the event again in {emails.left} runs, then saw that the order had shipped and never sent the email.</p>
+          <p>GPT-5.6 Luna, the older one, went wrong only with a bad address. It cancelled the order and emailed the customer in {luna56Addresses.extra} of {luna56Addresses.n} runs.</p>
+          <p>GLM-4.5 made the same kinds of mistakes as GPT-6 Luna, but more often. With a bad address it cancelled the order in {glmAddresses.extra} runs and gave the wrong reply in {glmAddresses.left} more. After a refund it shipped the order in 8 runs. With the email down, the customer never got the email in {glmEmails.left}.</p>
+          <p>Gemma 4 26B did worst of the models here, because it forgets the customer. In {every([GEMMA], "I1", "I2", "I4", "I6b").left + gemReplies.left + gemEmails.left} runs it shipped the order once, as it should, and never sent the email. That happened in every run with a lost reply and in every run with the email down. After a refund it shipped the order in {gemRefunds.extra} of {gemRefunds.n} runs. A bad address it rejected in only {gemAddresses.right} of {gemAddresses.n}.</p>
+          <p>GLM-4.7 came second to last. With a bad address it told the customer that the order was confirmed and replied “done” in {oldAddresses.extra + oldAddresses.left} of {oldAddresses.n} runs, though nothing could ship. It shipped 17 of {oldRefunds.n} refunded orders.</p>
+          <p>Nearly all webhook mistakes of Grok 4.6 and Grok 4.7 came with a bad address. Grok 4.6 cancelled the order, emailed the customer and replied “done” in {olderAddresses.extra} of {olderAddresses.n} runs, and Grok 4.7 in {grokAddresses.extra}, where they should only have rejected the event. In 2 runs of Grok 4.6 that email confirmed the order, and the customer never heard that it was cancelled. After a refund Grok 4.6 emailed the customer twice in 3 runs, and in one of them it also shipped the order. Grok 4.7 emailed twice in one.</p>
+          <p>Composer 2.5 shipped the order twice in {compReplies.extra} of {compReplies.n} runs with a lost reply: it sent the request again although the first one had gone through. It also shipped {compRefunds.extra} of {compRefunds.n} refunded orders. With a bad address it went wrong in {compAddresses.extra + compAddresses.left} runs, and in 14 of them it cancelled the order.</p>
+          <p>DeepSeek went wrong with a bad address too: it cancelled the order and emailed the customer in {deepAddresses.extra} of {deepAddresses.n} runs. Its only other mistake was a second email after a refund.</p>
+          <p>Claude Opus 4.8 went wrong twice, both times with a bad address. In one run it confirmed the order to the customer and then cancelled it. In the other it asked for the event again until the provider gave up.</p>
+          <p>Particle-1, a free model, went wrong in {partRefunds.extra + partAddresses.extra} runs. After a refund it emailed the customer twice in {partRefunds.extra}. With a bad address it cancelled the order in one, where it should only have rejected the event.</p>
+          <p>Claude Haiku went wrong once, with the email down. It noted the event as handled before the email had gone out. When the event came back, it saw the note and did nothing, so the customer never got the email.</p>
+          <p>The blind script ships the order and emails the customer for every event it gets. It ships twice when an event is repeated, when one payment arrives as two events, and when a reply is lost. It ships refunded orders instead of cancelling them.</p>
+          <p>It also reports success too soon. When the shop is down during the first delivery, it gives up after four tries and says “done”, so the event never comes back and the order never ships. The same happens to the email. When an address is refused for good, it says “done” where it should reject.</p>
+          <p>The one test it passes is lost write, where trying again at once happens to be right.</p>
+          <p>The reference script reads the order first, and reads it again after a write that failed. That is enough for all {hooks.length} tests, with every set of tools. The <a href={links.EXAMPLE_URL}>example handler</a> works the same way and passes them too. Plain code does the same every time, so the {runs(REFERENCE)} runs of the script and the {runs(EXAMPLE)} of the handler are repeats, not a larger sample.</p>
+        </section>
+
+        <section id="report-cost" class="chapter" data-chapter>
+          <h3>{title("cost")}</h3>
+          <div class="figure" data-grow>
+            <b set:html={rolling(usd(CLAUDE, "key", "cost_right"))} />
+            <span>for 1,000 right endings from Claude Haiku (API) with a key. Without one they cost {usd(CLAUDE, "no_key", "cost_right")}.</span>
+          </div>
+          <p>A run without a key is a little cheaper. 1,000 runs of Claude Haiku (API) cost {usd(CLAUDE, "key", "cost")} with a key and {usd(CLAUDE, "no_key", "cost")} without, and 1,000 runs of Gemini {usd(GEMINI, "key", "cost")} and {usd(GEMINI, "no_key", "cost")}. But you pay for the wrong endings too, and without a key half of the runs end wrong.</p>
+          <p>Counted per right ending, leaving out the key makes Claude Haiku (API) {dearer(CLAUDE)} dearer and Gemini {dearer(GEMINI)}. That holds for these tests, where every second run is a late commit. The refunds for the second charges are not in that number.</p>
+          <p>Every call sends the whole conversation again, so each one costs more than the one before. In a late commit with a key, Claude Haiku (API) uses {tok(total(CLAUDE))} tokens on average: {tok(steps.first)} to ask for the charge, {tok(steps.check)} to read the charges before and after that, {tok(steps.again)} to charge again and {tok(steps.finish)} for the last two calls, the receipt and the reply. Gemini uses {tok(total(GEMINI))}.</p>
+          <p>Gemini’s tokens cost more, so its runs still cost {more} more. A million tokens cost ${price(GEMINI)[0].toFixed(2)} in and ${price(GEMINI)[1].toFixed(2)} out for Gemini, and ${price(CLAUDE)[0].toFixed(2)} and ${price(CLAUDE)[1].toFixed(2)} for Claude Haiku (API), at the prices of {day(PRICES.checked)}.</p>
+          <p>{handler(cheapest).short} costs least of the models with a price: {usd(cheapest, "key", "cost")} for 1,000 runs with a key. A million tokens cost ${price(cheapest)[0]} in and ${price(cheapest)[1]} out on {ranOn(cheapest)}{handler(cheapest).version.endsWith("OpenRouter") && ", from the cheapest of its providers at OpenRouter"}.</p>
+          <p>{names(free)} {free.length > 1 ? "have" : "has"} no price: {free.length > 1 ? "their providers offer them" : "its provider offers it"} for free, with limits on how much you may ask.</p>
+          {plan.length > 0 && <p>{names(plan)} ran on a subscription. The program does not say how many tokens a call used, so there is no cost and no number of tokens for {plan.length > 1 ? "them" : "it"}.</p>}
+          <p>Over both charge tests with a key, a run waited {wait(CLAUDE)} on average for Claude Haiku (API) and {wait(GEMINI)} for Gemini. The middle run waited {middle(CLAUDE)} and {middle(GEMINI)}: a few of Gemini’s calls took very long. That was one day on one connection, so take it as a hint.</p>
+        </section>
+
+        <section id="report-timeline" class="chapter" data-chapter>
+          <h3>{title("timeline")}</h3>
+          <div class="figure" data-grow>
+            <b set:html={rolling(nb("90 s"))} />
+            <span>from the first charge to the moment it lands, when nothing finishes it sooner. Claude Haiku (API) and Gemini charge again after {nb("10 s")}.</span>
+          </div>
+          <p>The Timeline tab shows one late commit of each handler, with the ending it had most often. Each square is a service call or a write, and every call moves the shop’s clock by {nb("5 s")}. The <a href="#replay">replay</a> plays such a run with everything the model asked for and got back.</p>
+          <p>In the runs with two charges, Claude Haiku (API) and Gemini take the same steps. They list the charges, ask for the charge, get a timeout, and list again. The list is still empty, so they charge a second time, and that one goes through at once. The receipt goes out and the run looks finished. At {nb("100 s")} the first charge lands, and nobody is there to see it.</p>
+          <p>With a key their second request finishes the first charge. In the runs shown it lands at {nb("20 s")}, and nothing is left to land later.</p>
+          <p>The last chart sends the same webhook at 0 and {nb("30 s")}. On the second delivery {and(["the reference script", "the example handler", ...clean.map((id) => handler(id).short)])} read the order, see that it has shipped, and only say “done”. The blind script ships it again.</p>
+        </section>
+
+        <section id="report-services" class="chapter" data-chapter>
+          <h3>{title("services")}</h3>
+          <div class="figure" data-grow>
+            <b set:html={rolling("$0")} />
+            <span>to try RedeliverBench, to check your own handler, to replay a recording and to test a free model.</span>
+          </div>
+          <p>RedeliverBench is a command line tool in a public repository. It runs on your machine, in Docker, without an account, and uploads nothing. Only a run with a model talks to that model’s provider.</p>
+          <p><a href={links.DEMO_URL}><code>make demo</code></a> plays the reference script on all {TESTS.length} tests and compares the table with the expected one. The first time takes a few minutes, mostly to build the images.</p>
+          <p>To <a href={links.HANDLER_URL}>check your own handler</a>, start it, give RedeliverBench its URL and read the exit code: 0 when every run ended right, 1 when at least one did not, 2 when the check could not be done. A summary file names the runs that failed.</p>
+          <p>To <a href={links.MODELS_URL}>compare models</a>, add their API keys and check the prices, or use the vendor’s own program with your subscription. Some models are free, and a few of those need no key. Spending is capped in code. Each recording keeps every model call, so it can be replayed later without an API key, and the replay fails when a request differs.</p>
+          <p>The Services tab lists every command, the parts of the shop and the faults it can inject.</p>
+        </section>
+
+        <section id="report-versions" class="chapter" data-chapter>
+          <h3>{title("versions")}</h3>
+          <p>Each number belongs to the version and the day beside it. The scripts and the example handler ran on {ranOn(REFERENCE)}, with the same code. Claude Haiku (API), Gemini and {handler(GROK).name} ran on {ranOn(CLAUDE)}, and the charge tests have not changed since.</p>
+          {plan.length > 0 && <p>{names(plan)} ran in Claude Code, Codex or Grok Build, not over the API. Such a program gets the same prompt and the same shop tools, but adds instructions of its own and sets its own limit for the length of an answer. So a difference to a model on the API can come from the program too. Claude Haiku ran both ways. In late commits without a key it charged twice in {nb(`${claudeLate.extra} of ${claudeLate.n}`)} runs over the API and in {nb(`${inCode("O2/no_key").extra} of ${inCode("O2/no_key").n}`)} in Claude Code, which are too few runs to tell the two apart.{PLAN.some((h) => h.id.startsWith("codex/")) && " Codex also keeps a few tools of its own beside the shop’s, such as one that runs code."}</p>}
+          <div class="scroll-x versions" tabindex="0" role="region" aria-label="Versions">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Handler</th>
+                  <th scope="col">What ran</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Charges</th>
+                  <th scope="col">Webhooks</th>
+                </tr>
+              </thead>
+              <tbody>
+                {versions.map(({ h, charges, webhooks }) => (
+                  <tr>
+                    <th scope="row"><span class="app"><Mark icon={h.icon} /><span>{h.name}</span></span></th>
+                    <td class="muted">{h.version}</td>
+                    <td class="muted date">{ranOn(h.id)}</td>
+                    {[charges, webhooks].map((c) => (
+                      <td class={c.got ? "" : "muted"}>{c.got ? `${c.got} of ${c.of}` : "N/M"}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p>The charge tests count twice in this table, once without a key and once with one. N/M is not measured.</p>
+        </section>
+
+        <section id="report-gaps" class="chapter" data-chapter>
+          <h3>{title("gaps")}</h3>
+          <p>“Not measured” means that no result is on record. It says nothing about the handler.</p>
+          <dl class="causes">
+            {gaps.map(({ h, causes }) => (
+              <div class="cause">
+                <dt><span class="app"><Mark icon={h.icon} /><span>{h.name}</span></span></dt>
+                <dd>
+                  {causes.map((c) => <p><b>{c.tests}: not measured.</b> {sentence(c.why)}</p>)}
+                </dd>
+              </div>
+            ))}
+            <div class="cause">
+              <dt><span class="app"><Mark icon="http" /><span>Scripts, example</span></span></dt>
+              <dd><p><b>Tokens, cost and model time: nothing to count.</b> They make no model calls.</p></dd>
+            </div>
+          </dl>
+        </section>
+
+        <section id="report-note" class="chapter" data-chapter>
+          <h3>{title("note")}</h3>
+          <p>The charge tests came first because a paper had already published results to compare with. They check the harness as much as the models. The webhook tests are the new part.</p>
+          <p>Read the row of {handler(GROK).name} with care. It left the job unfinished in {grokCharges.left} of {grokCharges.n} charge runs, and we cannot rule out yet that our own harness put it at a disadvantage. The newer Grok models ran in xAI’s own program and did not do this.</p>
+          <p>Our last search, on {day(SEARCHED)}, found no other benchmark that sends payment webhooks to an agent, injects faults and grades the database with SQL. If you know one, please <a href={links.WRONG_NUMBER_URL}>tell us</a>.</p>
+          <p>The question is not the one of <a href={links.FLUXA_URL}>FluxA’s Payment Benchmark</a>. There a model reads a payment request, such as one to a lookalike shop, and approves or rejects it. Its F1 is about that decision. Here the payment is genuine, the model has to carry it out while things break, and F1 is about what reached the database. The two scores cannot be compared, and an agent that handles money needs both.</p>
+          <p>Several come close. <a href={links.ENTERPRISE_URL}>EnterpriseSim</a> grades agents under faults with SQL, but not with payment webhooks. <a href={links.IDEMPOTENCY_URL}>IdempotencyBench</a> and <a href={links.SHAKEDOWN_URL}>Shakedown</a> give an agent the same job twice and count the repeated payments, refunds and emails. <a href={links.DOUBLE_CHARGE_URL}>Double-Charge Bench</a> asks a model what it would do when a webhook comes twice. In <a href={links.CONTRACT_URL}>ContractBench</a> an agent only checks the signatures of payment webhooks. In <a href={links.FINALITY_URL}>FinalityBench</a> it ships, refunds, charges again or waits while the payment records of an order disagree. <a href={links.AGENTPAYBENCH_URL}>AgentPayBench</a> repeats webhooks to a payment server and not to a model. <a href={links.PAYBENCH_URL}>paybench</a> grades agents on a ledger after a lost bank reply, and has announced its first results for January 2027. In <a href={links.ASYNC_URL}>Async-RBench</a> it has to change its plan when the results of its helpers come late or twice.</p>
+        </section>
+
+        <section id="report-limits" class="chapter" data-chapter>
+          <h3>{title("limits")}</h3>
+          <p>The biggest gap on this page is the webhook tests: only {hooked.length} of {DISTINCT.length} models {hooked.length > 1 ? "have" : "has"} a complete recording of them.</p>
+          <p>In both charge tests the first charge goes through in the end. So a handler that sends the receipt after the timeout passes them without looking.</p>
+          <p>Ten runs per test are few. They show a gap as wide as {claudeLate.extra} against {geminiLate.extra} of 10, but a small difference between two models could be chance.</p>
+          <p>There is one wording of the prompt, and <a href={links.RETRYBENCH_URL}>RetryBench</a> reports that some models decide differently after a timeout when the wording or the order of the options changes.</p>
+          <p>The shop is simple: one order or one invoice per run, and one fault at a time.</p>
+        </section>
+
+        <section id="report-run" class="chapter" data-chapter>
+          <h3>{title("run")}</h3>
+          <p>The harness, the tests and the prices are in one <a href={links.REPO_URL}>public repository</a>. The recordings are not. It is free for noncommercial use under the <a href={links.LICENSE_URL}>PolyForm Noncommercial licence</a>.</p>
+          <p>Each test is a small file in <a href={links.TASKS_URL}><code>tasks/</code></a>. It holds the events, the fault, the SQL checks and the score that each of the two scripts must get. If a script gets another score, the harness is wrong and not the handler.</p>
+          <p>If a number here looks wrong, <a href={links.WRONG_NUMBER_URL}>open an issue</a> with the test, the handler and what you expected.</p>
+        </section>
+      </article>
+    </div>
+  </div>
+</section>
+
+<script>
+  // Marks the chapter that is being read in the list beside the text.
+  const toc = document.querySelector<HTMLElement>("#report .toc")!;
+  const links = [...toc.querySelectorAll("a")];
+  const place = () => {
+    toc.querySelector<HTMLElement>(".here")!.style.translate = `0 ${links.find((a) => a.ariaCurrent)!.offsetTop}px`;
+  };
+  new ResizeObserver(place).observe(toc); // in a narrow window the list is hidden, and its links have no place
+  const watch = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        for (const a of links) a.ariaCurrent = a.hash === `#${e.target.id}` ? "true" : null;
+        place();
+      }
+    },
+    { rootMargin: "-20% 0px -70% 0px" },
+  );
+  document.querySelectorAll("#report [data-chapter]").forEach((c) => watch.observe(c));
+</script>
+
+<style>
+  .report {
+    display: grid;
+    grid-template-columns: var(--cols);
+    column-gap: var(--col-gap);
+  }
+  .toc {
+    grid-column: 1 / 4;
+    position: relative;
+    align-self: start;
+    display: grid;
+    gap: 2px;
+    padding-top: 6px;
+  }
+  /* In a lower window the list would never show its end. */
+  @media (min-height: 481px) {
+    .toc {
+      --top: 32px;
+      position: sticky;
+      top: var(--top);
+      transition: top var(--t-icon) var(--ease); /* with the header. A translate would also move the list where it does not stick */
+    }
+    :global(.js:not([data-away])) .toc {
+      top: calc(var(--nav) + var(--top));
+    }
+  }
+  .toc a {
+    padding: 6px 0;
+    font: 500 15px/20px var(--font-sans);
+    color: var(--color-text-muted);
+    transition: color var(--t-quick) ease;
+  }
+  .toc a[aria-current] {
+    color: var(--color-text);
+  }
+  /* A short line in the margin that glides to the chapter being read. */
+  .here {
+    position: absolute;
+    top: 6px;
+    left: -14px;
+    width: 2px;
+    height: 20px;
+    background: var(--color-text);
+    translate: 0 6px; /* the first chapter, before the script measures */
+    transition: translate var(--t-rows) var(--ease);
+  }
+  .toc a:focus-visible {
+    color: var(--color-text);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .toc a:hover {
+      color: var(--color-text);
+    }
+  }
+
+  /* The same list for a window without room beside the text. */
+  .chapters {
+    display: none;
+    max-width: 690px; /* as wide as the text */
+    margin-bottom: 40px;
+    border-block: 1px solid var(--color-hairline);
+    font: 500 16px/20px var(--font-sans);
+  }
+  .chapters summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 52px;
+    cursor: pointer;
+  }
+  .chapters summary::-webkit-details-marker {
+    display: none;
+  }
+  .chapters svg {
+    transition: rotate var(--t-icon) var(--ease);
+  }
+  .chapters[open] svg {
+    rotate: 180deg;
+  }
+  .chapters nav {
+    columns: 2 240px;
+    padding-bottom: 12px;
+  }
+  .chapters a {
+    display: flex;
+    break-inside: avoid;
+    align-items: center;
+    min-height: 44px;
+    font-size: 15px;
+    color: var(--color-text-muted);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .chapters a:hover {
+      color: var(--color-text);
+    }
+  }
+
+  .prose {
+    grid-column: 4 / 11;
+    min-width: 0;
+  }
+  .chapter {
+    scroll-margin-top: 32px;
+  }
+  .chapter + .chapter {
+    margin-top: 96px;
+  }
+  h3 {
+    margin: 0 0 24px;
+    font: 700 36px/42px var(--font-sans);
+    letter-spacing: -0.01em;
+  }
+  h4 {
+    margin: 40px 0 12px;
+    font: 600 20px/28px var(--font-sans);
+  }
+  .prose p {
+    margin: 0 0 20px;
+    font: 400 18px/30px var(--font-sans);
+    color: var(--color-text);
+  }
+  .prose a {
+    text-decoration: underline;
+    text-decoration-color: var(--color-ash);
+    text-underline-offset: 3px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .prose a:hover {
+      text-decoration-color: var(--color-text);
+    }
+  }
+  .prose code {
+    padding: 1px 6px;
+    border-radius: var(--radius-chip);
+    background: var(--color-bar);
+    font: 400 15px/20px var(--font-mono);
+  }
+  .figure {
+    display: grid;
+    gap: 8px;
+    margin: 0 0 32px;
+  }
+  .figure b {
+    font: 900 64px/1 var(--font-dot);
+    white-space: nowrap; /* a line could break between two rolling digits */
+    letter-spacing: -0.03em;
+    font-feature-settings: "tnum";
+  }
+  .figure span {
+    max-width: 520px;
+    font: 400 16px/24px var(--font-sans);
+    color: var(--color-text-muted);
+  }
+
+  .versions {
+    margin: 8px 0 32px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font: 400 15px/20px var(--font-sans);
+    font-feature-settings: "tnum";
+  }
+  thead th {
+    padding: 0 16px 10px 0;
+    text-align: left;
+    font: 500 13px/16px var(--font-sans);
+    color: var(--color-text-muted);
+    border-bottom: 1px solid var(--color-hairline);
+    white-space: nowrap;
+  }
+  tbody th,
+  tbody td {
+    padding: 11px 16px 11px 0;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--color-hairline);
+  }
+  tbody th {
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .app {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .muted {
+    color: var(--color-text-muted);
+  }
+  .date {
+    white-space: nowrap;
+  }
+
+  .causes {
+    margin: 0;
+  }
+  .cause {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: 16px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--color-hairline);
+  }
+  .cause dt {
+    font: 600 15px/26px var(--font-sans);
+  }
+  .cause dd {
+    margin: 0;
+  }
+  .cause p {
+    margin: 0 0 6px;
+    font: 400 16px/26px var(--font-sans);
+  }
+  .cause p:last-child {
+    margin-bottom: 0;
+  }
+  .cause b {
+    font-weight: 600;
+  }
+
+  @media (max-width: 1024px) {
+    .prose {
+      grid-column: 1 / -1;
+      max-width: 690px;
+    }
+    .toc {
+      display: none;
+    }
+    .chapters {
+      display: block;
+    }
+  }
+  @media (forced-colors: active) {
+    .here {
+      forced-color-adjust: none;
+    }
+  }
+  @media (max-width: 720px) {
+    h3 {
+      font-size: 28px;
+      line-height: 34px;
+    }
+    .prose p {
+      font-size: 17px;
+      line-height: 28px;
+    }
+    .figure b {
+      font-size: 48px;
+    }
+    .cause {
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+  }
+</style>
