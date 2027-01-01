@@ -13,6 +13,8 @@ The page expects to stand at the top of its domain. To serve it from a folder, s
 [`base`](https://docs.astro.build/en/reference/configuration-reference/#base) in `astro.config.mjs`: the fonts and scripts that
 Astro writes have absolute paths, everything else is relative.
 
+The site is on Vercel: `vercel build --prod --yes && vercel deploy --prebuilt --prod`, in this folder, puts the current state online.
+
 ## Numbers
 
 Every number comes from `src/data/results.json`. `export.py` writes that file from the recordings in `results/`:
