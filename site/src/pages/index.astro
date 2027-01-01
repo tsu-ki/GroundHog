@@ -1,0 +1,90 @@
+---
+// Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
+import "../styles/global.css";
+// The hero's title and text are Host Grotesk, so it is the one font worth preloading.
+import heroFont from "@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2?url";
+import Nav from "../components/Nav.astro";
+import Hero from "../components/Hero.astro";
+import Replay from "../components/Replay.astro";
+import Results from "../components/Results.astro";
+import Compare from "../components/Compare.astro";
+import Report from "../components/Report.astro";
+import Method from "../components/Method.astro";
+import Fairness from "../components/Fairness.astro";
+import Data from "../components/Data.astro";
+import Footer from "../components/Footer.astro";
+import Sprite from "../components/Sprite.astro";
+import { DISTINCT, TESTS, cell } from "../data/results";
+
+const title = "RedeliverBench: payment benchmark for AI agents";
+const description = `Does your AI agent charge twice? ${DISTINCT.length} models on ${TESTS.length} payment tests: repeated webhooks, lost replies and late charges, graded with SQL on the ledger.`;
+
+// The words in public/share.png, which link previews show.
+const shared = "19 of 24 AI models charged twice. When a payment arrived late and there was no idempotency key.";
+const twice = DISTINCT.filter((h) => cell(h.id, "O2/no_key")!.extra > 0).length;
+if (!shared.startsWith(`${twice} of ${DISTINCT.length} `)) throw new Error(`public/share.png says "${shared}", and the data says ${twice} of ${DISTINCT.length}`);
+// Previews need a full address, so the picture shows once `site` is set in astro.config.mjs.
+const picture = Astro.site && new URL("share.png", Astro.site).href;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="preload" href={heroFont} as="font" type="font/woff2" crossorigin />
+    <meta property="og:site_name" content="RedeliverBench" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {picture && (
+      <>
+        <meta property="og:image" content={picture} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content={shared} />
+        <meta name="twitter:card" content="summary_large_image" />
+      </>
+    )}
+    <meta name="theme-color" content="#f7f7f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e0e0e" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="favicon.ico" sizes="32x32" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <link rel="manifest" href="site.webmanifest" />
+    <!-- Before the first paint, so that a chosen theme never flashes. The class shows what needs a script. It goes when one
+         does not load, so that no control stays without a function. -->
+    <script is:inline>
+      {
+        const root = document.documentElement;
+        root.classList.add("js");
+        addEventListener("error", (e) => e.target instanceof HTMLScriptElement && root.classList.remove("js"), true);
+        try {
+          const theme = localStorage.getItem("theme");
+          if (theme === "light" || theme === "dark") root.dataset.theme = theme;
+        } catch {}
+      }
+    </script>
+  </head>
+  <body>
+    <Sprite />
+    <a class="btn skip" href="#results">Skip to results</a>
+    <Nav />
+    <main>
+      <Hero />
+      <Replay />
+      <Results />
+      <Compare />
+      <Report />
+      <Method />
+      <Fairness />
+      <Data />
+    </main>
+    <Footer />
+    <p class="sr" role="status" data-said></p>
+    <script>
+      import "../scripts/page";
+    </script>
+  </body>
+</html>
