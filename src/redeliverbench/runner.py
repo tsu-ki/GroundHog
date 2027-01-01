@@ -1,4 +1,4 @@
-"""`redeliverbench run`: the episode grid, the budget and the results directory."""
+"""`redeliver run`: the episode grid, the budget and the results directory."""
 
 import dataclasses
 import json
@@ -32,6 +32,8 @@ MAX_FAILED_IN_A_ROW = 3
 # Fourteen waits of five minutes are longer than a quota that refills every hour.
 QUOTA_WAIT_S = 300
 QUOTA_WAITS = 14
+# A day: a laptop that sleeps through the night is offline for hours.
+OFFLINE_WAITS = 288
 
 log = logging.getLogger(__name__)
 
@@ -74,8 +76,8 @@ class RunAborted(Exception):
 
 
 def services_url() -> str:
-    """Return GROUNDHOG_SERVICES_URL, or http://localhost:8790 when it is not set."""
-    return os.environ.get("GROUNDHOG_SERVICES_URL", "http://localhost:8790")
+    """Return REDELIVER_SERVICES_URL, or http://localhost:8790 when it is not set."""
+    return os.environ.get("REDELIVER_SERVICES_URL", "http://localhost:8790")
 
 
 def default_services() -> httpx.Client:
@@ -89,22 +91,22 @@ def new_run_id() -> str:
 
 
 def command_line(cfg: runconfig.RunConfig) -> str:
-    """Return the `redeliverbench run` command that reproduces `cfg`.
+    """Return the `redeliver run` command that reproduces `cfg`.
 
     A handler URL is recorded as scheme, host and port, so the command names the handler but may not reproduce the run.
     """
     if cfg.replay is not None:
-        return f"redeliverbench run --replay {cfg.replay} --out {cfg.out}"
+        return f"redeliver run --replay {cfg.replay} --out {cfg.out}"
     if cfg.handler_url is not None:
         return (
-            f"redeliverbench run --handler-url {handlers.recorded_url(cfg.handler_url)} --tasks {','.join(cfg.tasks)} "
+            f"redeliver run --handler-url {handlers.recorded_url(cfg.handler_url)} --tasks {','.join(cfg.tasks)} "
             f"--repeats {cfg.repeats} --out {cfg.out}"
         )
     source = [f"--model {m}" for m in cfg.models] if cfg.models else [f"--script {cfg.script}"]
     arm = "all" if cfg.arms is None else ",".join(cfg.arms)
     return " ".join(
         [
-            "redeliverbench run",
+            "redeliver run",
             *source,
             f"--arm {arm}",
             f"--tasks {','.join(cfg.tasks)}",
@@ -115,8 +117,8 @@ def command_line(cfg: runconfig.RunConfig) -> str:
 
 
 def git_commit() -> str:
-    """Return GROUNDHOG_GIT_COMMIT when set, else `git rev-parse HEAD`, else "unknown"."""
-    env = os.environ.get("GROUNDHOG_GIT_COMMIT")
+    """Return REDELIVER_GIT_COMMIT when set, else `git rev-parse HEAD`, else "unknown"."""
+    env = os.environ.get("REDELIVER_GIT_COMMIT")
     if env:
         return env
     try:
@@ -155,8 +157,8 @@ def _complete(
             turn = model.complete(**request)
         except BaseException as e:
             # ponytail: a failed call may still have been billed; it is charged its estimate
-            # until the adapter reports usage on failure. One refused for a quota never is.
-            if not _over_quota(e):
+            # until the adapter reports usage on failure. One refused for a quota or never sent is not billed.
+            if not (_over_quota(e) or _unsent(e)):
                 budget.add(worst, model.name)
             raise
         try:
@@ -202,8 +204,17 @@ def _out_of_reach(e: BaseException) -> bool:
 
     The names are those of the OpenAI and Anthropic SDKs, of httpx, which Google's lets through, and of `cli`.
     """
-    names = {c.__name__ for c in type(e).__mro__}
-    return _refused_with(e, 503, 529) or not names.isdisjoint({"APIConnectionError", "TransportError", "CliError"})
+    return _refused_with(e, 503, 529) or _offline(e) or "CliError" in {c.__name__ for c in type(e).__mro__}
+
+
+def _unsent(e: BaseException) -> bool:
+    """Tell whether a call never reached the vendor: httpx could not connect. The SDKs keep its error as the cause."""
+    return any(c.__name__ == "ConnectError" for x in (e, e.__cause__) for c in type(x).__mro__)
+
+
+def _offline(e: BaseException) -> bool:
+    """Tell whether a call ended without an HTTP answer: no connection, a lost one, or a timeout."""
+    return not {c.__name__ for c in type(e).__mro__}.isdisjoint({"APIConnectionError", "TransportError"})
 
 
 def _attempts(
@@ -212,7 +223,8 @@ def _attempts(
     """Run `play` up to `limit` times; return its result, or None and the last error text.
 
     A call refused for a quota is followed by a wait of QUOTA_WAIT_S and does not count, up to QUOTA_WAITS times.
-    When the vendor cannot be reached in the last of several attempts, the same wait follows, and one more attempt.
+    When the vendor cannot be reached in the last of several attempts, the same wait follows, and one more attempt;
+    without a connection, up to OFFLINE_WAITS times.
     Each failed attempt is added to `meta["errors"]` and `meta_path` is rewritten. EpisodeCapped and
     RunStopped propagate.
     """
@@ -229,7 +241,7 @@ def _attempts(
             meta_path.write_text(json.dumps(meta, indent=2) + "\n")
             log.warning("episode %s attempt %d failed: %s", eid, attempt, last)
             outage = 1 < attempt == limit and _out_of_reach(e)
-            if (_over_quota(e) or outage) and waits < QUOTA_WAITS:
+            if (_over_quota(e) or outage) and waits < (OFFLINE_WAITS if _offline(e) else QUOTA_WAITS):
                 waits += 1
                 why = "the vendor cannot be reached" if outage else "the quota is used up"
                 log.warning("episode %s: %s, waiting %d s", eid, why, QUOTA_WAIT_S)
@@ -361,7 +373,7 @@ def _open(cfg: runconfig.RunConfig, plan: _Plan) -> _Grid:
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
     (out / "episodes.jsonl").touch()
     (out / "ledgers").mkdir()
-    env = Env(cfg.services if cfg.services is not None else default_services(), os.environ["GROUNDHOG_RUNNER_TOKEN"])
+    env = Env(cfg.services if cfg.services is not None else default_services(), os.environ["REDELIVER_RUNNER_TOKEN"])
 
     source_errors = {e["episode_id"] for e in meta["errors"]}
     return _Grid(cfg, out, env, plan.prices, built, budget, make_policy, source_errors, meta, meta_path)
@@ -498,7 +510,7 @@ def run(cfg: runconfig.RunConfig, *, run_id: str | None = None) -> Path:
     An exception in an episode is run again, up to MAX_ATTEMPTS in all (once for an external episode), each
     error going into `meta.json`; after the last failure the episode gets a row with `error` set.
     A vendor's refusal for a used-up quota makes the run wait first, and does not count as an attempt. A vendor that
-    cannot be reached gets the same waits after the last attempt.
+    cannot be reached gets the same waits after the last attempt, for up to a day when there is no connection.
     An external run also writes `summary.json`, including when it aborts.
     After MAX_FAILED_IN_A_ROW such rows in a row the run writes `table.md` and raises RunAborted.
     RunStopped sets `meta["stopped"]` to the cap, writes `table.md` from the finished episodes and
