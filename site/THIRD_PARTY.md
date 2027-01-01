@@ -1,6 +1,6 @@
 # What this website borrows
 
-If something here is yours and you object, please open an issue: https://github.com/tsu-ki/GroundHog/issues/new
+If something here is yours and you object, please open an issue: https://github.com/tsu-ki/RedeliverBench/issues/new
 
 ## Design
 

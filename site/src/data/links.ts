@@ -1,5 +1,5 @@
 // Only files that the public repository holds are linked.
-export const REPO_URL = "https://github.com/tsu-ki/GroundHog";
+export const REPO_URL = "https://github.com/tsu-ki/RedeliverBench";
 const FILES = `${REPO_URL}/blob/main`;
 export const DEMO_URL = `${REPO_URL}#demo-no-api-key`;
 export const HANDLER_URL = `${REPO_URL}#check-your-own-handler`;
