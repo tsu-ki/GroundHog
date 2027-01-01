@@ -10,3 +10,12 @@ build/
 dist/
 node_modules/
 .astro/
+.claude/
+.playwright-mcp/
+.vercel/
+.DS_Store
+*.log
+# Recordings that are still running or were stopped
+results/20261230-104712/
+results/20261231-192051/
+results/20270101-102423/
