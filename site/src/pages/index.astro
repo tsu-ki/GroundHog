@@ -14,15 +14,14 @@ import Fairness from "../components/Fairness.astro";
 import Data from "../components/Data.astro";
 import Footer from "../components/Footer.astro";
 import Sprite from "../components/Sprite.astro";
-import { DISTINCT, TESTS, cell } from "../data/results";
+import { DISTINCT, TESTS, TWICE } from "../data/results";
 
 const title = "RedeliverBench: payment benchmark for AI agents";
 const description = `Does your AI agent charge twice? ${DISTINCT.length} models on ${TESTS.length} payment tests: repeated webhooks, lost replies and late charges, graded with SQL on the ledger.`;
 
 // The words in public/share.png, which link previews show.
 const shared = "19 of 24 AI models charged twice. When a payment arrived late and there was no idempotency key.";
-const twice = DISTINCT.filter((h) => cell(h.id, "O2/no_key")!.extra > 0).length;
-if (!shared.startsWith(`${twice} of ${DISTINCT.length} `)) throw new Error(`public/share.png says "${shared}", and the data says ${twice} of ${DISTINCT.length}`);
+if (!shared.startsWith(`${TWICE.length} of ${DISTINCT.length} `)) throw new Error(`public/share.png says "${shared}", and the data says ${TWICE.length} of ${DISTINCT.length}`);
 // Previews need a full address, so the picture shows once `site` is set in astro.config.mjs.
 const picture = Astro.site && new URL("share.png", Astro.site).href;
 ---

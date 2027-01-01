@@ -1,7 +1,7 @@
 ---
 // Adapted from ADEMark (Apache-2.0), changed for RedeliverBench. See ../../README.md.
 import { iconUrl, type Icon } from "../data/icons";
-import { DISTINCT, TESTS } from "../data/results";
+import { DISTINCT, TESTS, TWICE } from "../data/results";
 
 // Nine for the low ring and six for the high one. The last of each faces the reader when the page opens.
 const STICKERS: Icon[] = [
@@ -12,8 +12,8 @@ const STICKERS: Icon[] = [
 <section class="hero">
   <canvas class="sphere" aria-hidden="true" data-sphere data-stickers={JSON.stringify(STICKERS.map(iconUrl))}></canvas>
   <div class="wrap stack" data-stack>
-    <h1 class="title">{TESTS.length} payment tests for AI agents<span class="stop">.</span></h1>
-    <p class="sub enter" style="--d:180ms">{DISTINCT.length} models face repeated webhooks, lost replies and late charges. SQL counts every charge and shipment they make.</p>
+    <h1 class="title"><span class="count">{TWICE.length} of {DISTINCT.length}</span> AI models charged twice<span class="stop">.</span></h1>
+    <p class="sub enter" style="--d:180ms">When a payment arrived late and there was no idempotency key. RedeliverBench runs {TESTS.length} payment tests on AI agents.</p>
     <div class="ctas enter" style="--d:250ms">
       <a class="pill" href="#results">See results</a>
       <a class="more" href="#replay-run">Watch a run <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5" /></svg></a>
@@ -119,8 +119,12 @@ const STICKERS: Icon[] = [
     letter-spacing: -0.016em;
     text-wrap: balance;
   }
+  .count,
   .stop {
     color: var(--color-signal);
+  }
+  .count {
+    white-space: nowrap;
   }
   .sub {
     max-width: 44ch;
@@ -178,6 +182,9 @@ const STICKERS: Icon[] = [
   @media (max-height: 480px) {
     .stack {
       padding-top: 24px;
+    }
+    .title {
+      font-size: min(8vw, 56px); /* its smallest size on a phone held upright */
     }
     .sub {
       margin-top: 12px;

@@ -264,6 +264,8 @@ export const COLUMNS: Column[] = [
 ];
 
 export const cell = (id: string, key: string): Cell | null => CELLS[id]?.[key] ?? null;
+/** The models that charged twice in at least one run with a late charge and no idempotency key. */
+export const TWICE = DISTINCT.filter((h) => cell(h.id, "O2/no_key")!.extra > 0);
 /** The number of tests with a result. */
 export const measured = (id: string) => new Set(COLUMNS.filter((c) => cell(id, c.key)).map((c) => c.test)).size;
 /** The writes of a handler and their F1 score, or null when a test is missing: the easy half alone would flatter it. */
