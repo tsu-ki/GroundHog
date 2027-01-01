@@ -13,9 +13,9 @@ from fastapi.responses import JSONResponse, Response
 from psycopg.rows import dict_row
 from pydantic import BaseModel
 
-from groundhog import db
-from groundhog.services import clock, faults
-from groundhog.services.writes import WRITES
+from redeliverbench import db
+from redeliverbench.services import clock, faults
+from redeliverbench.services.writes import WRITES
 
 app = FastAPI()
 
@@ -122,7 +122,7 @@ def _write(
 @app.post("/_runner/select")
 def select(body: Select, x_runner_token: Annotated[str | None, Header()] = None) -> Response:
     global active_db  # noqa: PLW0603  one active episode per process, by design
-    expected = os.environ.get("GROUNDHOG_RUNNER_TOKEN", "")
+    expected = os.environ.get("REDELIVER_RUNNER_TOKEN", "")
     if not expected or not hmac.compare_digest((x_runner_token or "").encode(), expected.encode()):
         return _json(403, {"error": "forbidden"})
     active_db = body.db

@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from groundhog.loop import MAX_TOKENS
-from groundhog.models.base import Usage
+from redeliverbench.loop import MAX_TOKENS
+from redeliverbench.models.base import Usage
 
 PROJECT_CAP = 100.0  # US$
 RUN_CAP = 20.0  # US$

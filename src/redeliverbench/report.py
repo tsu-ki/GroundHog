@@ -7,8 +7,8 @@ import zlib
 from html import escape
 from pathlib import Path
 
-from groundhog import table
-from groundhog.record import read_meta
+from redeliverbench import table
+from redeliverbench.record import read_meta
 
 TOKENS = (Path(__file__).with_name("report.css")).read_text(encoding="utf-8")
 

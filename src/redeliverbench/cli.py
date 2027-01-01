@@ -1,20 +1,20 @@
-"""Command line: `groundhog run`, `groundhog table` and `groundhog report`."""
+"""Command line: `redeliver run`, `redeliver table` and `redeliver report`."""
 
 import argparse
 import sys
 import traceback
 from pathlib import Path
 
-from groundhog import money, report, runconfig, runner, tasks
-from groundhog.handlers import HandlerUnreachable
-from groundhog.models.replay import ReplayMismatch
-from groundhog.money import PricesStale
-from groundhog.record import read_meta, redact
-from groundhog.table import read_episodes, render
+from redeliverbench import money, report, runconfig, runner, tasks
+from redeliverbench.handlers import HandlerUnreachable
+from redeliverbench.models.replay import ReplayMismatch
+from redeliverbench.money import PricesStale
+from redeliverbench.record import read_meta, redact
+from redeliverbench.table import read_episodes, render
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="groundhog")
+    p = argparse.ArgumentParser(prog="redeliver")
     sub = p.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run", help="run the episode grid")
     source = r.add_mutually_exclusive_group(required=True)

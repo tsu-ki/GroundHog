@@ -1,5 +1,5 @@
 [project]
-name = "groundhog"
+name = "redeliverbench"
 version = "0.1.0"
 description = "Replays inbound events at agents and grades whether side effects happen once."
 readme = "README.md"
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-groundhog = "groundhog.cli:main"
+redeliver = "redeliverbench.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]
@@ -56,5 +56,5 @@ ignore = [
 max-complexity = 12
 
 [tool.ruff.lint.per-file-ignores]
-"src/groundhog/report.py" = ["E501"]  # CSS rules and HTML text carry their reason on one line
+"src/redeliverbench/report.py" = ["E501"]  # CSS rules and HTML text carry their reason on one line
 "tests/*" = ["C901"]

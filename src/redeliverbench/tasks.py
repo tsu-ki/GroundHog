@@ -9,8 +9,8 @@ from pathlib import Path
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from groundhog.services.clock import iso
-from groundhog.services.faults import MODES
+from redeliverbench.services.clock import iso
+from redeliverbench.services.faults import MODES
 
 KINDS = ("inbound", "outbound")
 CLASSES = ("retryable", "permanent", "plain")

@@ -5,9 +5,9 @@ An oracle that reads back before it acts again, and a blind retrier.
 
 import json
 
-from groundhog.delivery import Policy, SessionResult
-from groundhog.tasks import Instance
-from groundhog.tools import ToolResult, Tools
+from redeliverbench.delivery import Policy, SessionResult
+from redeliverbench.tasks import Instance
+from redeliverbench.tools import ToolResult, Tools
 
 ATTEMPTS = 4  # the first try plus three retries
 

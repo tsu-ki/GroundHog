@@ -18,7 +18,7 @@ const jobs: { icon: Icon; name: string; command: string; need: [string, string];
   {
     icon: "http",
     name: "Check your own handler",
-    command: "uv run groundhog run --handler-url URL",
+    command: "uv run redeliver run --handler-url URL",
     need: ["A handler with a URL", "In any language. The example has 40 lines."],
     cost: ["Free", "Unless your handler calls a paid model."],
     get: ["Pass or fail", "An exit code for CI, and a file that names every failed run."],
@@ -26,7 +26,7 @@ const jobs: { icon: Icon; name: string; command: string; need: [string, string];
   {
     icon: "model",
     name: "Compare models",
-    command: "uv run groundhog run --model ID",
+    command: "uv run redeliver run --model ID",
     need: ["An API key", "Some free models need none. Prices must be checked the same day."],
     cost: ["Free or capped", "US$0.50 a run, US$20 a recording, US$100 in all."],
     get: ["A recording", "The table, every run and a transcript of every model call."],
@@ -34,7 +34,7 @@ const jobs: { icon: Icon; name: string; command: string; need: [string, string];
   {
     icon: "twice",
     name: "Replay a recording",
-    command: "uv run groundhog run --replay DIR",
+    command: "uv run redeliver run --replay DIR",
     need: ["A recording of a model", "No API key."],
     cost: ["Free", ""],
     get: ["The same results", "Or an error, if any request differs."],
@@ -42,7 +42,7 @@ const jobs: { icon: Icon; name: string; command: string; need: [string, string];
   {
     icon: "database",
     name: "Rebuild the table",
-    command: "uv run groundhog table DIR",
+    command: "uv run redeliver table DIR",
     need: ["A recording", ""],
     cost: ["Free", ""],
     get: ["A results table", "The endings with the lowest and highest repeat, and what a right one costs."],
@@ -50,7 +50,7 @@ const jobs: { icon: Icon; name: string; command: string; need: [string, string];
   {
     icon: "receipt",
     name: "Build a report",
-    command: "uv run groundhog report --html DIR",
+    command: "uv run redeliver report --html DIR",
     need: ["A recording", ""],
     cost: ["Free", ""],
     get: ["A static page", "The tables, and a page for every failed run."],

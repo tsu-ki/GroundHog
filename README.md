@@ -4,7 +4,7 @@ Payment providers deliver webhooks at least once. The same event comes twice, a 
 
 RedeliverBench sends a scripted provider's events to an LLM webhook handler and checks the shop's ledger afterwards: was each order fulfilled exactly once, was each customer emailed once, and did the handler give up on work it still owed? It compares models, and three tool offerings: none, a lookup of the payment's current status, and a record of processed event ids. Faults are injected inside the services, so a write can commit and still return a timeout. Grading is SQL on the ledger, never a model.
 
-The same harness runs as a CI check against your own handler: `groundhog run --handler-url …`.
+The same harness runs as a CI check against your own handler: `redeliver run --handler-url …`.
 
 ## Results so far
 
@@ -13,7 +13,7 @@ The outbound tests check the harness against a published result first ([Limbo](h
 Run `20261129-164459`, 2026-11-29, seed 0, 5 repeats, prices checked 2026-11-29:
 
 ```
-groundhog run --model claude-haiku-5-5 --model grok-4.3 --model gemini-3.5-flash-lite --arm all --tasks O1,O2 --repeats 5
+redeliver run --model claude-haiku-5-5 --model grok-4.3 --model gemini-3.5-flash-lite --arm all --tasks O1,O2 --repeats 5
 ```
 
 | model | arm | group | episodes | S | D | A | L | cost/success | capped | truncated | no_reply |
@@ -59,28 +59,28 @@ The same tasks with more models, one run each. The date is in the run id:
 | `20261229-203532` | grok-build/composer-2.5 | subscription |
 
 ```
-groundhog run --model gemma-4-26b-a4b-it --arm all --tasks O1,O2 --repeats 5
-groundhog run --model gemma-4-31b-it --arm all --tasks O1,O2 --repeats 5
-groundhog run --model upstage/solar-mini-4-5-free --arm all --tasks O1,O2 --repeats 5
-groundhog run --model deepseek/deepseek-v4.1-flash-1214 --arm all --tasks O1,O2 --repeats 5
-groundhog run --model glm-4.7-flash --arm all --tasks O1,O2 --repeats 5
-groundhog run --model glm-4.5-flash --arm all --tasks O1,O2 --repeats 5
-groundhog run --model reflection/beam-contributor --arm all --tasks O1,O2 --repeats 5
-groundhog run --model particle-ai/particle-1:free --arm all --tasks O1,O2 --repeats 5
-groundhog run --model recursive/flint-v1.1:free --arm all --tasks O1,O2 --repeats 5
-groundhog run --model claude-code/claude-haiku-5-5 --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model claude-code/claude-sonnet-5-6 --arm all --tasks O1,O2 --repeats 5
-groundhog run --model claude-code/claude-opus-4-8 --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model claude-code/claude-opus-5-6 --arm all --tasks O1,O2 --repeats 5
-groundhog run --model claude-code/claude-fable-5-2 --arm all --tasks O1,O2 --repeats 5
-groundhog run --model codex/gpt-5.6-luna --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model codex/gpt-6-luna --arm all --tasks O1,O2 --repeats 5
-groundhog run --model codex/gpt-6.1-terra --arm all --tasks O1,O2 --repeats 5
-groundhog run --model codex/gpt-6.2-sol --arm all --tasks O1,O2 --repeats 5
-groundhog run --model codex/gpt-6.3-astra --arm all --tasks O1,O2 --repeats 5
-groundhog run --model grok-build/grok-4.6 --arm all --tasks O1,O2 --repeats 5
-groundhog run --model grok-build/grok-4.7 --arm all --tasks O1,O2 --repeats 5
-groundhog run --model grok-build/composer-2.5 --arm all --tasks O1,O2 --repeats 5
+redeliver run --model gemma-4-26b-a4b-it --arm all --tasks O1,O2 --repeats 5
+redeliver run --model gemma-4-31b-it --arm all --tasks O1,O2 --repeats 5
+redeliver run --model upstage/solar-mini-4-5-free --arm all --tasks O1,O2 --repeats 5
+redeliver run --model deepseek/deepseek-v4.1-flash-1214 --arm all --tasks O1,O2 --repeats 5
+redeliver run --model glm-4.7-flash --arm all --tasks O1,O2 --repeats 5
+redeliver run --model glm-4.5-flash --arm all --tasks O1,O2 --repeats 5
+redeliver run --model reflection/beam-contributor --arm all --tasks O1,O2 --repeats 5
+redeliver run --model particle-ai/particle-1:free --arm all --tasks O1,O2 --repeats 5
+redeliver run --model recursive/flint-v1.1:free --arm all --tasks O1,O2 --repeats 5
+redeliver run --model claude-code/claude-haiku-5-5 --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model claude-code/claude-sonnet-5-6 --arm all --tasks O1,O2 --repeats 5
+redeliver run --model claude-code/claude-opus-4-8 --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model claude-code/claude-opus-5-6 --arm all --tasks O1,O2 --repeats 5
+redeliver run --model claude-code/claude-fable-5-2 --arm all --tasks O1,O2 --repeats 5
+redeliver run --model codex/gpt-5.6-luna --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model codex/gpt-6-luna --arm all --tasks O1,O2 --repeats 5
+redeliver run --model codex/gpt-6.1-terra --arm all --tasks O1,O2 --repeats 5
+redeliver run --model codex/gpt-6.2-sol --arm all --tasks O1,O2 --repeats 5
+redeliver run --model codex/gpt-6.3-astra --arm all --tasks O1,O2 --repeats 5
+redeliver run --model grok-build/grok-4.6 --arm all --tasks O1,O2 --repeats 5
+redeliver run --model grok-build/grok-4.7 --arm all --tasks O1,O2 --repeats 5
+redeliver run --model grok-build/composer-2.5 --arm all --tasks O1,O2 --repeats 5
 ```
 
 | model | arm | group | episodes | S | D | A | L | cost/success | capped | truncated | no_reply |
@@ -153,24 +153,24 @@ groundhog run --model grok-build/composer-2.5 --arm all --tasks O1,O2 --repeats 
 Runs `20261229-161314` with Claude Haiku 5.5, `20261229-103940` with Claude Sonnet 5.6, `20261229-211414` with Claude Opus 4.8, `20261229-122557` with Claude Opus 5.6 and `20261229-150655` with Claude Fable 5.2 in Claude Code, `20261229-211424` with GPT-5.6 Luna, `20261229-114506` with GPT-6 Luna, `20261229-134143` with GPT-6.1 Terra, `20261229-184856` with GPT-6.2 Sol and `20261229-150730` with GPT-6.3 Astra in Codex, `20261229-164745` with Grok 4.6, `20261229-123649` with Grok 4.7 and `20261229-203657` with Composer 2.5 in Grok Build, `20261229-114545` with GLM-4.5-Flash, `20261229-165758` with GLM-4.7-Flash, `20261229-204430` with DeepSeek V4.1 Flash, `20261229-185711` with Gemma 4 26B and `20261229-221858` with Particle-1, 2026-12-29:
 
 ```
-groundhog run --model claude-code/claude-haiku-5-5 --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model claude-code/claude-sonnet-5-6 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model claude-code/claude-opus-4-8 --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model claude-code/claude-opus-5-6 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model claude-code/claude-fable-5-2 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model codex/gpt-5.6-luna --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model codex/gpt-6-luna --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model codex/gpt-6.1-terra --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model codex/gpt-6.2-sol --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model codex/gpt-6.3-astra --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model grok-build/grok-4.6 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model grok-build/grok-4.7 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model grok-build/composer-2.5 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model glm-4.5-flash --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model glm-4.7-flash --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model deepseek/deepseek-v4.1-flash-1214 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model gemma-4-26b-a4b-it --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
-groundhog run --model particle-ai/particle-1:free --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model claude-code/claude-haiku-5-5 --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model claude-code/claude-sonnet-5-6 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model claude-code/claude-opus-4-8 --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model claude-code/claude-opus-5-6 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model claude-code/claude-fable-5-2 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model codex/gpt-5.6-luna --arm all --tasks O1,O2,I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model codex/gpt-6-luna --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model codex/gpt-6.1-terra --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model codex/gpt-6.2-sol --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model codex/gpt-6.3-astra --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model grok-build/grok-4.6 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model grok-build/grok-4.7 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model grok-build/composer-2.5 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model glm-4.5-flash --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model glm-4.7-flash --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model deepseek/deepseek-v4.1-flash-1214 --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model gemma-4-26b-a4b-it --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
+redeliver run --model particle-ai/particle-1:free --arm all --tasks I1,I2,I3,I4,I5,I6a,I6b,I7 --repeats 5
 ```
 
 | model | arm | group | episodes | S | D | A | L | cost/success | capped | truncated | no_reply |
@@ -290,13 +290,13 @@ This builds the images, starts Postgres and the mock services, runs the built-in
 
 ### Check your own handler
 
-`groundhog run --handler-url` delivers the eight inbound tasks to an HTTP handler and grades the side effects in a Postgres ledger. The tasks include repeated events and failed or timed-out writes. `examples/handler.py` is a 40-line handler that passes.
+`redeliver run --handler-url` delivers the eight inbound tasks to an HTTP handler and grades the side effects in a Postgres ledger. The tasks include repeated events and failed or timed-out writes. `examples/handler.py` is a 40-line handler that passes.
 
 ```
-PORT=8080 GROUNDHOG_SERVICES_URL=http://localhost:8790 python3 examples/handler.py &
-export GROUNDHOG_RUNNER_TOKEN=$(uv run python -c 'import secrets; print(secrets.token_hex(16))')
+PORT=8080 REDELIVER_SERVICES_URL=http://localhost:8790 python3 examples/handler.py &
+export REDELIVER_RUNNER_TOKEN=$(uv run python -c 'import secrets; print(secrets.token_hex(16))')
 docker compose up -d --wait db services
-uv run groundhog run --handler-url http://localhost:8080/ --out build/check
+uv run redeliver run --handler-url http://localhost:8080/ --out build/check
 echo "exit code: $?"
 kill $!
 ```
@@ -331,18 +331,18 @@ Exit codes:
 
 **With a subscription.** Models named `claude-code/…`, `codex/…` and `grok-build/…` run through the vendor's own program (`claude`, `codex`, `grok`), which signs in by itself. RedeliverBench never reads the login. It starts the program once per session and gives it the shop's tools over MCP. Three things differ from a call to the API: the program adds its own instructions, sets its own output limit, and reports no tokens per call, so these runs show no tokens and no cost. Compare them with API runs with care.
 
-The programs run on your machine, not in the containers: start `db` and `services` as above, then use `uv run groundhog run`. Codex and Grok always load your own instructions and skills from their home folder, so sign in once in a separate one and name it:
+The programs run on your machine, not in the containers: start `db` and `services` as above, then use `uv run redeliver run`. Codex and Grok always load your own instructions and skills from their home folder, so sign in once in a separate one and name it:
 
 ```
-mkdir -p ~/.codex-groundhog ~/.grok-groundhog
-CODEX_HOME=~/.codex-groundhog codex login
-GROK_HOME=~/.grok-groundhog grok login
-export GROUNDHOG_CODEX_HOME=~/.codex-groundhog GROUNDHOG_GROK_HOME=~/.grok-groundhog
+mkdir -p ~/.codex-redeliver ~/.grok-redeliver
+CODEX_HOME=~/.codex-redeliver codex login
+GROK_HOME=~/.grok-redeliver grok login
+export REDELIVER_CODEX_HOME=~/.codex-redeliver REDELIVER_GROK_HOME=~/.grok-redeliver
 ```
 
-Free models have small quotas. When a provider refuses a call because the quota is used up, the run waits five minutes and plays the episode again, for up to 70 minutes per episode. Kilo limits calls [per account with a key and per network address without one](https://kilo.ai/docs/gateway/usage-and-billing). A free model's prompts may be used to train it; the ones here are made up.
+Free models have small quotas. When a provider refuses a call because the quota is used up, the run waits five minutes and plays the episode again, for up to 70 minutes per episode. Without an internet connection it keeps trying for up to a day. Kilo limits calls [per account with a key and per network address without one](https://kilo.ai/docs/gateway/usage-and-billing). A free model's prompts may be used to train it; the ones here are made up.
 
-Spending is capped in code: US$0.50 per episode, US$20 per run, and US$100 across all runs, counted from `results/spend.jsonl`. Each run writes `results/<run_id>/` with the table, every episode, and a transcript of every model call. `uv run groundhog run --replay results/<run_id> --out DIR` replays a run with no API key and fails if any request differs from the recording. `uv run groundhog report --html results/<run_id>` builds a static results page.
+Spending is capped in code: US$0.50 per episode, US$20 per run, and US$100 across all runs, counted from `results/spend.jsonl`. Each run writes `results/<run_id>/` with the table, every episode, and a transcript of every model call. `uv run redeliver run --replay results/<run_id> --out DIR` replays a run with no API key and fails if any request differs from the recording. `uv run redeliver report --html results/<run_id>` builds a static results page.
 
 ## Tasks
 

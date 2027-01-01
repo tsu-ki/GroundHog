@@ -7,8 +7,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from groundhog.delivery import Delivery, Policy, SessionResult, status_for_reply
-from groundhog.tools import Tools
+from redeliverbench.delivery import Delivery, Policy, SessionResult, status_for_reply
+from redeliverbench.tools import Tools
 
 Handler = Callable[[Delivery], int | None]
 

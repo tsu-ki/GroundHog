@@ -6,7 +6,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from groundhog.services.writes import WRITES
+from redeliverbench.services.writes import WRITES
 
 TICK_S = 5
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)

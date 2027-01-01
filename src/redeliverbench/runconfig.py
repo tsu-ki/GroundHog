@@ -11,19 +11,19 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from groundhog import money, scripts, tasks
-from groundhog.episode import EXTERNAL
-from groundhog.models.anthropic import AnthropicModel
-from groundhog.models.base import Model
-from groundhog.models.chat import VENDORS as CHAT_VENDORS
-from groundhog.models.chat import ChatModel
-from groundhog.models.cli import COMMANDS as CLI_VENDORS
-from groundhog.models.cli import CliModel
-from groundhog.models.gemini import GeminiModel
-from groundhog.models.openai import OpenAIModel
-from groundhog.models.xai import XaiModel
-from groundhog.record import read_meta
-from groundhog.table import read_episodes
+from redeliverbench import money, scripts, tasks
+from redeliverbench.episode import EXTERNAL
+from redeliverbench.models.anthropic import AnthropicModel
+from redeliverbench.models.base import Model
+from redeliverbench.models.chat import VENDORS as CHAT_VENDORS
+from redeliverbench.models.chat import ChatModel
+from redeliverbench.models.cli import COMMANDS as CLI_VENDORS
+from redeliverbench.models.cli import CliModel
+from redeliverbench.models.gemini import GeminiModel
+from redeliverbench.models.openai import OpenAIModel
+from redeliverbench.models.xai import XaiModel
+from redeliverbench.record import read_meta
+from redeliverbench.table import read_episodes
 
 PRICES_PATH = Path("prices.toml")
 TASKS_DIR = Path("tasks")
@@ -88,8 +88,8 @@ def load_replay(cfg: RunConfig) -> tuple[list[dict], dict, dict[str, tasks.Task]
     for name in ("meta.json", "episodes.jsonl"):
         if not (src / name).exists():
             raise Refused(f"{src} has no {name}")
-    if not os.environ.get("GROUNDHOG_RUNNER_TOKEN"):
-        raise Refused("GROUNDHOG_RUNNER_TOKEN is not set")
+    if not os.environ.get("REDELIVER_RUNNER_TOKEN"):
+        raise Refused("REDELIVER_RUNNER_TOKEN is not set")
     try:
         meta = read_meta(src / "meta.json")
     except (OSError, ValueError) as e:
@@ -185,8 +185,8 @@ def validate(cfg: RunConfig) -> tuple[list[tasks.Task], dict[str, money.Price], 
     for what, values in (("tasks", cfg.tasks), ("models", cfg.models), ("arms", cfg.arms or [])):
         if len(set(values)) != len(values):
             raise Refused(f"duplicate in {what}: each would repeat an episode id")
-    if not os.environ.get("GROUNDHOG_RUNNER_TOKEN"):
-        raise Refused("GROUNDHOG_RUNNER_TOKEN is not set")
+    if not os.environ.get("REDELIVER_RUNNER_TOKEN"):
+        raise Refused("REDELIVER_RUNNER_TOKEN is not set")
     known = {t.id: t for t in tasks.load_all(TASKS_DIR)}
     for tid in cfg.tasks:
         if tid not in known:

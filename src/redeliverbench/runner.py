@@ -1,4 +1,4 @@
-"""`groundhog run`: the episode grid, the budget and the results directory."""
+"""`redeliverbench run`: the episode grid, the budget and the results directory."""
 
 import dataclasses
 import json
@@ -14,16 +14,16 @@ from typing import NamedTuple
 
 import httpx
 
-from groundhog import db, handlers, money, record, runconfig, tasks
-from groundhog.delivery import Delivery, SessionResult
-from groundhog.episode import EXTERNAL, Env, EpisodeResult, run_episode
-from groundhog.loop import llm_policy
-from groundhog.models.base import Model, Turn
-from groundhog.models.replay import ReplayMismatch, ReplayModel
-from groundhog.money import EpisodeCapped, RunStopped
-from groundhog.record import Recorder, redact
-from groundhog.table import read_episodes, render
-from groundhog.tools import Tools
+from redeliverbench import db, handlers, money, record, runconfig, tasks
+from redeliverbench.delivery import Delivery, SessionResult
+from redeliverbench.episode import EXTERNAL, Env, EpisodeResult, run_episode
+from redeliverbench.loop import llm_policy
+from redeliverbench.models.base import Model, Turn
+from redeliverbench.models.replay import ReplayMismatch, ReplayModel
+from redeliverbench.money import EpisodeCapped, RunStopped
+from redeliverbench.record import Recorder, redact
+from redeliverbench.table import read_episodes, render
+from redeliverbench.tools import Tools
 
 SPEND_PATH = Path("results/spend.jsonl")
 
@@ -89,22 +89,22 @@ def new_run_id() -> str:
 
 
 def command_line(cfg: runconfig.RunConfig) -> str:
-    """Return the `groundhog run` command that reproduces `cfg`.
+    """Return the `redeliverbench run` command that reproduces `cfg`.
 
     A handler URL is recorded as scheme, host and port, so the command names the handler but may not reproduce the run.
     """
     if cfg.replay is not None:
-        return f"groundhog run --replay {cfg.replay} --out {cfg.out}"
+        return f"redeliverbench run --replay {cfg.replay} --out {cfg.out}"
     if cfg.handler_url is not None:
         return (
-            f"groundhog run --handler-url {handlers.recorded_url(cfg.handler_url)} --tasks {','.join(cfg.tasks)} "
+            f"redeliverbench run --handler-url {handlers.recorded_url(cfg.handler_url)} --tasks {','.join(cfg.tasks)} "
             f"--repeats {cfg.repeats} --out {cfg.out}"
         )
     source = [f"--model {m}" for m in cfg.models] if cfg.models else [f"--script {cfg.script}"]
     arm = "all" if cfg.arms is None else ",".join(cfg.arms)
     return " ".join(
         [
-            "groundhog run",
+            "redeliverbench run",
             *source,
             f"--arm {arm}",
             f"--tasks {','.join(cfg.tasks)}",

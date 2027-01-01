@@ -19,19 +19,19 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from groundhog.models.base import ToolCall, Turn, Usage
+from redeliverbench.models.base import ToolCall, Turn, Usage
 
 SERVER = "shop"
 ANSWER_S = 600
 # The variable with the secret for the MCP server. A command line would show it to every account on this machine.
-TOKEN = "GROUNDHOG_MCP_TOKEN"
+TOKEN = "REDELIVER_MCP_TOKEN"
 # With one of these set, a program would bill an API account or take itself for a part of another session.
 _DROPPED = ("ANTHROPIC_", "OPENAI_", "CODEX_", "XAI_", "GROK_", "CURSOR_", "CLAUDECODE", "CLAUDE_CODE_")
 # These two always read the user's instructions, skills and hooks from their home, so each needs a second one with its
 # own login: vendor -> (variable that names the second home, variable the program reads).
 _HOMES = {
-    "codex": ("GROUNDHOG_CODEX_HOME", "CODEX_HOME"),
-    "grok-build": ("GROUNDHOG_GROK_HOME", "GROK_HOME"),
+    "codex": ("REDELIVER_CODEX_HOME", "CODEX_HOME"),
+    "grok-build": ("REDELIVER_GROK_HOME", "GROK_HOME"),
 }
 
 
@@ -116,7 +116,7 @@ class _Session:
 
     def __init__(self, command: Callable[[str, Path], list[str]], vendor: str, prompt: str, tools: list[dict]):
         self.calls: queue.Queue = queue.Queue()
-        self.home = Path(tempfile.mkdtemp(prefix="groundhog-"))
+        self.home = Path(tempfile.mkdtemp(prefix="redeliver-"))
         self.output = ""
         self.code: int | None = None
         # Any program on this machine can reach the port.

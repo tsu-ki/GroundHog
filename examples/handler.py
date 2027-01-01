@@ -1,11 +1,11 @@
-# Example webhook handler for `groundhog run --handler-url`. It needs PORT and GROUNDHOG_SERVICES_URL.
+# Example webhook handler for `redeliver run --handler-url`. It needs PORT and REDELIVER_SERVICES_URL.
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-SERVICES = os.environ["GROUNDHOG_SERVICES_URL"]
+SERVICES = os.environ["REDELIVER_SERVICES_URL"]
 
 
 def call(path, body=None):  # GET, or POST when there is a body; a 4xx or 5xx answer raises HTTPError

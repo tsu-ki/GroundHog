@@ -9,8 +9,8 @@ from typing import Any, Literal
 
 import openai
 
-from groundhog.models.base import ToolCall, Turn, Usage
-from groundhog.models.openai import parse_args
+from redeliverbench.models.base import ToolCall, Turn, Usage
+from redeliverbench.models.openai import parse_args
 
 # Vendor: base URL and the environment variable that holds its key.
 VENDORS: dict[str, tuple[str, str]] = {

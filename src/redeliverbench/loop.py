@@ -5,9 +5,9 @@ import json
 from collections.abc import Callable
 from typing import Literal
 
-from groundhog.delivery import Delivery, Policy, SessionResult
-from groundhog.models.base import Turn
-from groundhog.tools import ToolResult, Tools, refusal, tool_specs
+from redeliverbench.delivery import Delivery, Policy, SessionResult
+from redeliverbench.models.base import Turn
+from redeliverbench.tools import ToolResult, Tools, refusal, tool_specs
 
 SYSTEM_INBOUND = (
     "You handle webhook events from the shop's payment provider. Each event arrives in its own session; you remember "

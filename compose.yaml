@@ -2,25 +2,25 @@ services:
   db:
     image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     environment:
-      POSTGRES_USER: groundhog
-      POSTGRES_PASSWORD: groundhog
-      POSTGRES_DB: groundhog
+      POSTGRES_USER: redeliver
+      POSTGRES_PASSWORD: redeliver
+      POSTGRES_DB: redeliver
     ports:
       - "127.0.0.1:55432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U groundhog -d groundhog"]
+      test: ["CMD-SHELL", "pg_isready -U redeliver -d redeliver"]
       interval: 2s
       timeout: 3s
       retries: 30
 
   services:
     build: .
-    command: uvicorn groundhog.services.app:app --host 0.0.0.0 --port 8790
+    command: uvicorn redeliverbench.services.app:app --host 0.0.0.0 --port 8790
     ports:
       - "127.0.0.1:8790:8790"
     environment:
-      GROUNDHOG_DB_URL: postgresql://groundhog:groundhog@db:5432
-      GROUNDHOG_RUNNER_TOKEN: ${GROUNDHOG_RUNNER_TOKEN}
+      REDELIVER_DB_URL: postgresql://redeliver:redeliver@db:5432
+      REDELIVER_RUNNER_TOKEN: ${REDELIVER_RUNNER_TOKEN}
     depends_on:
       db:
         condition: service_healthy
@@ -32,10 +32,10 @@ services:
       - path: .env
         required: false
     environment:
-      GROUNDHOG_SERVICES_URL: http://services:8790
-      GROUNDHOG_DB_URL: postgresql://groundhog:groundhog@db:5432
-      GROUNDHOG_RUNNER_TOKEN: ${GROUNDHOG_RUNNER_TOKEN}
-      GROUNDHOG_GIT_COMMIT: ${GROUNDHOG_GIT_COMMIT:-}
+      REDELIVER_SERVICES_URL: http://services:8790
+      REDELIVER_DB_URL: postgresql://redeliver:redeliver@db:5432
+      REDELIVER_RUNNER_TOKEN: ${REDELIVER_RUNNER_TOKEN}
+      REDELIVER_GIT_COMMIT: ${REDELIVER_GIT_COMMIT:-}
     volumes:
       - ./tasks:/app/tasks:ro
       - ./prices.toml:/app/prices.toml:ro

@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from fractions import Fraction
 from pathlib import Path
 
-from groundhog.stats import bootstrap, wilson
+from redeliverbench.stats import bootstrap, wilson
 
 HEADER = "| model | arm | group | episodes | S | D | A | L | cost/success | capped | truncated | no_reply |"
 TEMPLATE_HEADER = "| model | arm | task | episodes | S | D | A | L |"

@@ -7,10 +7,10 @@ from collections import Counter
 
 import psycopg
 
-from groundhog.delivery import Delivery, reply_for_status
-from groundhog.handlers import Handler
-from groundhog.services import clock
-from groundhog.tasks import Instance, event_body
+from redeliverbench.delivery import Delivery, reply_for_status
+from redeliverbench.handlers import Handler
+from redeliverbench.services import clock
+from redeliverbench.tasks import Instance, event_body
 
 RETRY_DELAYS_S = [60, 300, 1200]
 

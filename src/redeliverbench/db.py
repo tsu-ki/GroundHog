@@ -8,7 +8,7 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
-TEMPLATE = "groundhog_template"
+TEMPLATE = "redeliver_template"
 SCHEMA = Path(__file__).with_name("schema.sql")
 LEDGER_TABLES = (
     "state",
@@ -30,8 +30,8 @@ LEDGER_TABLES = (
 
 
 def admin_url(dbname: str = "postgres") -> str:
-    """Return the connection URL for `dbname` on the server named by GROUNDHOG_DB_URL."""
-    base = os.environ.get("GROUNDHOG_DB_URL", "postgresql://groundhog:groundhog@localhost:55432")
+    """Return the connection URL for `dbname` on the server named by REDELIVER_DB_URL."""
+    base = os.environ.get("REDELIVER_DB_URL", "postgresql://redeliver:redeliver@localhost:55432")
     return f"{base.rstrip('/')}/{dbname}"
 
 

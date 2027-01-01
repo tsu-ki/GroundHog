@@ -12,8 +12,8 @@ from typing import Any
 
 import openai
 
-from groundhog.models import openai as openai_adapter
-from groundhog.models.base import Turn, Usage
+from redeliverbench.models import openai as openai_adapter
+from redeliverbench.models.base import Turn, Usage
 
 BASE_URL = "https://api.x.ai/v1"
 KEY_ENV = "XAI_API_KEY"

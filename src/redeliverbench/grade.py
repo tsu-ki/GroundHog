@@ -6,7 +6,7 @@ from typing import LiteralString, cast
 
 import psycopg
 
-from groundhog.tasks import Instance
+from redeliverbench.tasks import Instance
 
 log = logging.getLogger(__name__)
 
