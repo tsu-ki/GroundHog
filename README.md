@@ -6,6 +6,8 @@ RedeliverBench sends a scripted provider's events to an LLM webhook handler and 
 
 The same harness runs as a CI check against your own handler: `redeliver run --handler-url …`.
 
+Case study, with the design decisions behind it: [mushisushi.site/projects/groundhog](https://mushisushi.site/projects/groundhog).
+
 ## Results so far
 
 The outbound tests check the harness against a published result first ([Limbo](https://arxiv.org/abs/2609.29095)): an agent told to charge an invoice gets a gateway timeout, and the charge either committed before the timeout (O1) or commits 90 seconds later (O2). The inbound tests are the new part. Eighteen models have a complete recording of them so far, see [below](#inbound-tests).
